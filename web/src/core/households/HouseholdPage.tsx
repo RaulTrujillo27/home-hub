@@ -7,11 +7,12 @@ import { expectedMessage, isUnexpected } from '../auth/errors'
 import { useSession } from '../auth/session'
 import { formatBirthday, householdQuery, keys, memberName, membersQuery, updateHousehold } from './api'
 import type { Household, HouseholdData, Membership } from './api'
+import { AddMemberForm, RemoveMember } from './MembersAdmin'
 
 const route = getRouteApi('/authed/h/$householdId/')
 const linkCls = 'flex min-h-11 items-center rounded-xl px-3 font-semibold text-brand-700 outline-none focus-visible:ring-2 focus-visible:ring-brand-600'
 
-/** "La casa": household data (editable by owner/platform admin) and member cards. */
+/** "La casa": household data and members; owner/platform admin can edit, add and remove (the server enforces it). */
 export function HouseholdPage() {
   const { householdId } = route.useParams()
   const user = useSession()!
@@ -50,14 +51,15 @@ export function HouseholdPage() {
         {members.isError && <ErrorNotice message={expectedMessage(members.error)} onRetry={() => void members.refetch()} />}
         {members.data?.length === 0 && <p className="text-slate-600">No hay miembros que mostrar.</p>}
         <ul className="flex flex-col gap-3">
-          {members.data?.map((m) => <MemberCard key={m.id} member={m} self={m.user === user.id} />)}
+          {members.data?.map((m) => <MemberCard key={m.id} member={m} self={m.user === user.id} canManage={canManage} />)}
         </ul>
+        {canManage && <AddMemberForm householdId={householdId} />}
       </section>
     </main>
   )
 }
 
-function MemberCard({ member: m, self }: { member: Membership; self: boolean }) {
+function MemberCard({ member: m, self, canManage }: { member: Membership; self: boolean; canManage: boolean }) {
   const u = m.expand?.user
   const details = [m.nickname ? u?.name : '', m.relation, m.role === 'owner' ? 'Gestiona la casa' : ''].filter(Boolean)
   const birthday = formatBirthday(u?.birthday ?? '')
@@ -82,6 +84,7 @@ function MemberCard({ member: m, self }: { member: Membership; self: boolean }) 
             ) : null,
           )}
         </dl>
+        {canManage && <RemoveMember member={m} self={self} />}
       </div>
     </li>
   )

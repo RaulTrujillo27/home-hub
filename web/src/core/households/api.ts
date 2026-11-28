@@ -48,7 +48,7 @@ function setLastHousehold(id: string) {
   }
 }
 
-function forgetLastHousehold(id: string) {
+export function forgetLastHousehold(id: string) {
   try {
     if (localStorage.getItem(LAST_KEY) === id) localStorage.removeItem(LAST_KEY)
   } catch {
@@ -119,6 +119,18 @@ export function updateHousehold(householdId: string, body: HouseholdData) {
 
 export function updateMemberProfile(householdId: string, body: MemberProfile) {
   return pb.send<Membership>(`${hubPath(householdId)}/profile`, { method: 'PATCH', body })
+}
+
+export type AddMemberResult = { membership: Membership; link: string; emailSent: boolean; message?: string }
+
+/** Creates the account if needed and adds it to the household (owner or platform admin). */
+export function addMember(householdId: string, body: { email: string; name: string }) {
+  return pb.send<AddMemberResult>(`${hubPath(householdId)}/members`, { method: 'POST', body })
+}
+
+/** Removes the membership only; the account is never deleted. */
+export function removeMember(householdId: string, userId: string) {
+  return pb.send<void>(`${hubPath(householdId)}/members/${encodeURIComponent(userId)}`, { method: 'DELETE' })
 }
 
 /** Only profile fields: the server rejects account fields (email, role…). */
