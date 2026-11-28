@@ -14,6 +14,7 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tests"
 	"github.com/pocketbase/pocketbase/tools/hook"
+	"github.com/pocketbase/pocketbase/tools/security"
 
 	hubcore "github.com/raultrujillo27/home-hub/server/internal/core"
 	"github.com/raultrujillo27/home-hub/server/internal/core/coretest"
@@ -161,8 +162,10 @@ func TestSettingsSaveDoesNotPersistSMTPSecret(t *testing.T) {
 		token, err = su.NewAuthToken()
 		return err
 	})
+	// Generated at runtime so no credential-like literal lives in the repo.
+	smtpPass := "fixture-" + security.RandomString(16)
 	env := map[string]string{
-		"SMTP_HOST": "smtp.example.test", "SMTP_USER": "smtp-user-x", "SMTP_PASSWORD": "sekret-pass-123",
+		"SMTP_HOST": "smtp.example.test", "SMTP_USER": "smtp-user-x", "SMTP_PASSWORD": smtpPass,
 		"SMTP_SENDER": "hub@example.test",
 	}
 	s := tests.ApiScenario{
@@ -182,12 +185,12 @@ func TestSettingsSaveDoesNotPersistSMTPSecret(t *testing.T) {
 			if !strings.Contains(raw, "Otro nombre") {
 				t.Fatalf("settings row not readable: %q", raw)
 			}
-			for _, secret := range []string{"sekret-pass-123", "smtp-user-x", "smtp.example.test"} {
+			for _, secret := range []string{smtpPass, "smtp-user-x", "smtp.example.test"} {
 				if strings.Contains(raw, secret) {
 					t.Errorf("_params persists env SMTP value %q", secret)
 				}
 			}
-			if smtp := app.Settings().SMTP; !smtp.Enabled || smtp.Password != "sekret-pass-123" {
+			if smtp := app.Settings().SMTP; !smtp.Enabled || smtp.Password != smtpPass {
 				t.Errorf("env SMTP must stay applied in memory: enabled=%v", smtp.Enabled)
 			}
 		},
