@@ -3,6 +3,9 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
+// Go server behind the dev proxy; the e2e stack points it to its own port.
+const apiTarget = process.env.HUB_API_URL || 'http://127.0.0.1:8090'
+
 export default defineConfig({
   plugins: [
     react(),
@@ -31,8 +34,8 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/api': 'http://127.0.0.1:8090',
-      '/_': 'http://127.0.0.1:8090',
+      '/api': apiTarget,
+      '/_': apiTarget,
     },
   },
   build: { outDir: 'dist' },
