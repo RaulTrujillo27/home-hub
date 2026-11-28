@@ -14,6 +14,8 @@ const welcomeFailed = "No se pudo enviar el correo de bienvenida. Comparte el en
 // registerHouseholdRoutes binds the household routes (ARCHITECTURE §3.3):
 //
 //	POST   /api/hub/households                              admin
+//	PATCH  /api/hub/households/{id}                         admin or owner (name, icon, timezone, currency)
+//	PATCH  /api/hub/households/{id}/profile                 the member themself (nickname, relation, color)
 //	POST   /api/hub/households/{id}/members                 admin or owner
 //	DELETE /api/hub/households/{id}/members/{userId}        admin or owner
 //	PATCH  /api/hub/households/{id}/members/{userId}/role   admin
@@ -22,6 +24,8 @@ func registerHouseholdRoutes(app core.App) {
 		g := se.Router.Group("/api/hub/households")
 		g.BindFunc(requireUser)
 		g.POST("", createHouseholdHandler)
+		g.PATCH("/{id}", updateHouseholdHandler)
+		g.PATCH("/{id}/profile", updateProfileHandler)
 		g.POST("/{id}/members", addMemberHandler)
 		g.DELETE("/{id}/members/{userId}", removeMemberHandler)
 		g.PATCH("/{id}/members/{userId}/role", setRoleHandler)
@@ -94,6 +98,34 @@ func setRoleHandler(e *core.RequestEvent) error {
 		return apis.NewBadRequestError("La petición no es válida", nil)
 	}
 	m, err := SetMemberRole(e.App, e.Auth, e.Request.PathValue("id"), e.Request.PathValue("userId"), in.Role)
+	if err != nil {
+		return err
+	}
+	return e.JSON(http.StatusOK, m)
+}
+
+func updateHouseholdHandler(e *core.RequestEvent) error {
+	household, err := AuthorizeManage(e.App, e.Auth, e.Request.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	var in HouseholdPatch
+	if err := e.BindBody(&in); err != nil {
+		return apis.NewBadRequestError("La petición no es válida", nil)
+	}
+	h, err := UpdateHousehold(e.App, household, in)
+	if err != nil {
+		return err
+	}
+	return e.JSON(http.StatusOK, h)
+}
+
+func updateProfileHandler(e *core.RequestEvent) error {
+	var in MemberProfilePatch
+	if err := e.BindBody(&in); err != nil {
+		return apis.NewBadRequestError("La petición no es válida", nil)
+	}
+	m, err := UpdateMemberProfile(e.App, e.Auth, e.Request.PathValue("id"), in)
 	if err != nil {
 		return err
 	}
