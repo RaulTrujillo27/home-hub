@@ -1,0 +1,7 @@
+**/node_modules
+**/dist
+**/pb_data
+server/bin
+.git
+.env
+mobile

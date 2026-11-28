@@ -1,0 +1,17 @@
+# Despliegue básico. La exposición pública (Tailscale Funnel) y los backups
+# se añaden en la épica E3 (area:deploy).
+services:
+  hub:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: home-hub:latest
+    restart: unless-stopped
+    env_file: ../.env
+    ports:
+      - "8090:8090"
+    volumes:
+      - pb_data:/app/pb_data
+
+volumes:
+  pb_data:

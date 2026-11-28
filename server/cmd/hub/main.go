@@ -1,0 +1,35 @@
+// Command hub starts the Hub Familiar server: PocketBase used as a framework,
+// the core and every module, and the embedded web app.
+package main
+
+import (
+	"log"
+
+	"github.com/pocketbase/pocketbase"
+	"github.com/pocketbase/pocketbase/apis"
+	"github.com/pocketbase/pocketbase/core"
+
+	"github.com/raultrujillo27/home-hub/server/internal/modules"
+	"github.com/raultrujillo27/home-hub/server/internal/webui"
+)
+
+// registered is the single place where modules are plugged in (CLAUDE.md rule 4).
+var registered = []modules.Module{}
+
+func main() {
+	app := pocketbase.New()
+
+	if err := modules.RegisterAll(app, registered); err != nil {
+		log.Fatal(err)
+	}
+
+	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
+		// SPA: serve the embedded web, falling back to index.html for client routes.
+		se.Router.GET("/{path...}", apis.Static(webui.FS(), true))
+		return se.Next()
+	})
+
+	if err := app.Start(); err != nil {
+		log.Fatal(err)
+	}
+}
