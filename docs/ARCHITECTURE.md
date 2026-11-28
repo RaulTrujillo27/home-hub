@@ -114,6 +114,7 @@ Ningún cambio de membership ni de `role` pasa por la `updateRule` genérica: va
 - Además, en create/update: `@request.body.household` también debe ser una casa del usuario (no puede "mover" un registro a otra casa).
 - **Test de matriz obligatorio** para cada colección (helper compartido `coretest.AssertIsolation`): con dos casas A y B y un usuario de B, comprobar que no puede **list / view / create / update / delete** en A, ni mover un registro de B a A. Incluye el caso trampa: un usuario que es miembro de A *y* de otra casa C no debe poder leer B (esto detecta si las dos condiciones se evalúan en filas distintas).
 - Si el alias no garantiza la misma fila en la versión de PocketBase fijada, plan B: campo `members` (relación múltiple) en `households`, mantenido por hooks de `memberships`, con regla `household.members.id ?= @request.auth.id`. Se decide en E1 con el test delante.
+- **Decisión E1 (fase 1, PocketBase v0.40.6): alias, sin plan B.** Cada `@collection.<nombre>:<alias>` se resuelve como **un único** JOIN de `memberships` reutilizado por todas las condiciones con ese alias, y con `?=` se comparan en la misma fila. Evidencia: `TestMemberRuleIsolation` (`coretest.AssertIsolation`, caso trampa incluido) pasa con `rules.Member`; si se fuerza que `household` y `user` se evalúen en filas distintas (dos alias), fallan 10 casos de la matriz, entre ellos los de la trampa. `rules.Member` usa un segundo alias para `@request.body.household`, de modo que solo se puede mover un registro entre casas propias.
 
 ## 5. Módulos enchufables
 

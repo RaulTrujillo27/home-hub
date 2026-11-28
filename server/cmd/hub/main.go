@@ -9,6 +9,7 @@ import (
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 
+	hubcore "github.com/raultrujillo27/home-hub/server/internal/core"
 	"github.com/raultrujillo27/home-hub/server/internal/modules"
 	"github.com/raultrujillo27/home-hub/server/internal/webui"
 )
@@ -18,6 +19,11 @@ var registered = []modules.Module{}
 
 func main() {
 	app := pocketbase.New()
+
+	// Core: importing the package registers its migrations; this binds its hooks.
+	if err := hubcore.Register(app); err != nil {
+		log.Fatal(err)
+	}
 
 	if err := modules.RegisterAll(app, registered); err != nil {
 		log.Fatal(err)
