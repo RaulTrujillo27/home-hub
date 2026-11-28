@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
-import { Button } from '../../ui/form'
+import { Button } from '../../ui/Button'
 import { logout } from './session'
 
 export function LogoutButton({ className = '' }: { className?: string }) {
