@@ -55,7 +55,8 @@ test('camino A: el admin crea una casa, añade a un miembro y este entra con su 
   await loginByCode(member, memberEmail)
   // Only one household: "/" enters it directly.
   await expect(member).toHaveURL(/\/h\/[^/]+$/)
-  await expect(member.getByRole('heading', { name: 'La casa', exact: true })).toBeVisible()
+  // The household landing is the panel; "La casa" lives in the bottom navigation.
+  await expect(member.getByRole('heading', { name: 'Panel', exact: true })).toBeVisible()
   await expect(member.getByRole('banner')).toContainText(houseA)
   idA = householdId(member)
   memberState = await member.context().storageState()
@@ -85,6 +86,8 @@ test('camino B: con un código del admin, una persona nueva crea su casa y queda
 
   await expect(page).toHaveURL(/\/h\/[^/]+$/)
   await expect(page.getByRole('banner')).toContainText(houseB)
+  await page.getByRole('navigation', { name: 'Secciones de la casa' }).getByRole('link', { name: 'La casa' }).click()
+  await expect(page).toHaveURL(/\/h\/[^/]+\/casa$/)
   await expect(page.getByText('Bea (tú)')).toBeVisible()
   await expect(page.getByText('Gestiona la casa')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Editar datos' })).toBeVisible()

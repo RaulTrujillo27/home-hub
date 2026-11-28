@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
-import { getRouteApi, Link, Navigate } from '@tanstack/react-router'
-import { Loading, ErrorNotice } from '../../ui/states'
+import { getRouteApi, Link, Navigate, useRouterState } from '@tanstack/react-router'
+import { ErrorState } from '../../ui/ErrorState'
+import { Skeleton } from '../../ui/Skeleton'
 import { expectedMessage } from '../auth/errors'
 import { LogoutButton } from '../auth/LogoutButton'
 import { useSession } from '../auth/session'
@@ -13,6 +14,8 @@ export function SelectorPage() {
   const user = useSession()!
   const { switch: picking } = route.useSearch()
   const q = useQuery(myHouseholdsQuery(user.id))
+  // Set when leaving a household the user can no longer see; never says why.
+  const noAccess = useRouterState({ select: (s) => s.location.state.notice === 'no-access' })
   const list = q.data ?? []
 
   if (q.isSuccess && !picking) {
@@ -30,8 +33,13 @@ export function SelectorPage() {
         )}
         <p className="break-all text-slate-600">Has entrado como {user.name || user.email}</p>
       </div>
-      {q.isPending && <Loading label="Cargando tus casas…" />}
-      {q.isError && <ErrorNotice message={expectedMessage(q.error)} onRetry={() => void q.refetch()} />}
+      {noAccess && (
+        <p role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-900">
+          No tienes acceso a esa casa o ya no existe.
+        </p>
+      )}
+      {q.isPending && <Skeleton label="Cargando tus casas…" />}
+      {q.isError && <ErrorState message={expectedMessage(q.error)} onRetry={() => void q.refetch()} />}
       {q.isSuccess && list.length === 0 && (
         <p className="text-slate-700">Cuando alguien te añada a su casa, aparecerá aquí. Si te han dado un enlace para crear tu casa, ábrelo.</p>
       )}

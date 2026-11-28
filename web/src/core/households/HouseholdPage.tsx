@@ -1,27 +1,30 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getRouteApi, Link } from '@tanstack/react-router'
-import { Button, Field } from '../../ui/form'
-import { ErrorNotice, Loading } from '../../ui/states'
+import { Avatar } from '../../ui/Avatar'
+import { Button } from '../../ui/Button'
+import { Field } from '../../ui/form'
+import { ErrorState } from '../../ui/ErrorState'
+import { Skeleton } from '../../ui/Skeleton'
 import { expectedMessage, isUnexpected } from '../auth/errors'
 import { useSession } from '../auth/session'
-import { formatBirthday, householdQuery, keys, memberName, membersQuery, updateHousehold } from './api'
+import { formatBirthday, householdQuery, keys, memberName, updateHousehold } from './api'
 import type { Household, HouseholdData, Membership } from './api'
+import { useMembership } from './hooks'
 import { AddMemberForm, RemoveMember } from './MembersAdmin'
+import { ModulesSettings } from './ModulesSettings'
 import { TimeZoneField } from './TimeZoneField'
 
-const route = getRouteApi('/authed/h/$householdId/')
+const route = getRouteApi('/authed/h/$householdId/casa')
 const linkCls = 'flex min-h-11 items-center rounded-xl px-3 font-semibold text-brand-700 outline-none focus-visible:ring-2 focus-visible:ring-brand-600'
 
-/** "La casa": household data and members; owner/platform admin can edit, add and remove (the server enforces it). */
+/** /h/$householdId/casa, "La casa": household data, members and modules; owner/platform admin can edit, add, remove and switch modules (the server enforces it). */
 export function HouseholdPage() {
   const { householdId } = route.useParams()
   const user = useSession()!
   const household = useQuery(householdQuery(householdId)).data!
-  const members = useQuery(membersQuery(householdId))
+  const { members, canManage } = useMembership(householdId)
   const [editing, setEditing] = useState(false)
-  const mine = members.data?.find((m) => m.user === user.id)
-  const canManage = user.platform_role === 'admin' || mine?.role === 'owner'
   const data = [['Nombre', household.name], ['Icono', household.icon || '—'], ['Zona horaria', household.timezone], ['Moneda', household.currency]]
 
   return (
@@ -48,14 +51,15 @@ export function HouseholdPage() {
           <h2 id="members" className="text-lg font-semibold">Miembros</h2>
           <Link to="/h/$householdId/profile" params={{ householdId }} className={linkCls}>Editar mi perfil</Link>
         </div>
-        {members.isPending && <Loading label="Cargando miembros…" />}
-        {members.isError && <ErrorNotice message={expectedMessage(members.error)} onRetry={() => void members.refetch()} />}
+        {members.isPending && <Skeleton label="Cargando miembros…" />}
+        {members.isError && <ErrorState message={expectedMessage(members.error)} onRetry={() => void members.refetch()} />}
         {members.data?.length === 0 && <p className="text-slate-600">No hay miembros que mostrar.</p>}
         <ul className="flex flex-col gap-3">
           {members.data?.map((m) => <MemberCard key={m.id} member={m} self={m.user === user.id} canManage={canManage} />)}
         </ul>
         {canManage && <AddMemberForm householdId={householdId} />}
       </section>
+      {canManage && <ModulesSettings householdId={householdId} />}
     </main>
   )
 }
@@ -71,7 +75,7 @@ function MemberCard({ member: m, self, canManage }: { member: Membership; self: 
   ]
   return (
     <li className="flex gap-3 rounded-2xl border border-slate-200 bg-white p-4">
-      <span aria-hidden="true" className="mt-1 size-8 shrink-0 rounded-full border border-slate-200" style={{ background: m.color || '#e2e8f0' }} />
+      <Avatar name={memberName(m)} color={m.color} />
       <div className="flex min-w-0 flex-col gap-1">
         <p className="break-words font-semibold">{`${memberName(m)}${self ? ' (tú)' : ''}`}</p>
         {details.length > 0 && <p className="text-sm text-slate-600">{details.join(' · ')}</p>}

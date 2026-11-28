@@ -1,7 +1,9 @@
 import { useId, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Field } from '../../ui/form'
-import { ErrorNotice, Loading } from '../../ui/states'
+import { Button } from '../../ui/Button'
+import { Field } from '../../ui/form'
+import { ErrorState } from '../../ui/ErrorState'
+import { Skeleton } from '../../ui/Skeleton'
 import { expectedMessage, isUnexpected } from '../auth/errors'
 import { keys, type HouseholdData } from '../households/api'
 import { AddMemberForm } from '../households/MembersAdmin'
@@ -32,8 +34,8 @@ export function HouseholdsPanel() {
         <Button onClick={() => { setCreated(''); setCreating(true) }}>Nueva casa</Button>
       )}
       {created && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-emerald-900">Casa «{created}» creada.</p>}
-      {q.isPending && <Loading label="Cargando casas…" />}
-      {q.isError && <ErrorNotice message={expectedMessage(q.error, { hub: true })} onRetry={() => void q.refetch()} />}
+      {q.isPending && <Skeleton label="Cargando casas…" />}
+      {q.isError && <ErrorState message={expectedMessage(q.error, { hub: true })} onRetry={() => void q.refetch()} />}
       {q.data?.length === 0 && <p className="text-slate-600">Todavía no hay casas.</p>}
       {!!q.data?.length && (
         <ul aria-label="Casas" className="flex flex-col gap-3">

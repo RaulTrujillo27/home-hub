@@ -18,6 +18,10 @@ import { HouseholdLayout } from './households/HouseholdLayout'
 import { HouseholdPage } from './households/HouseholdPage'
 import { ProfilePage } from './households/ProfilePage'
 import { SelectorPage } from './households/SelectorPage'
+import { modules } from '../modules/index'
+import { RESERVED_MODULE_IDS } from '../modules/contract'
+import { DashboardPage } from './shell/DashboardPage'
+import { ModuleGate } from './shell/ModuleGate'
 
 const rootRoute = createRootRoute({
   component: () => (
@@ -70,14 +74,33 @@ const adminRoute = createRoute({
 })
 
 const householdRoute = createRoute({ getParentRoute: () => authedRoute, path: '/h/$householdId', component: HouseholdLayout })
-const householdIndexRoute = createRoute({ getParentRoute: () => householdRoute, path: '/', component: HouseholdPage })
+// Household landing: the panel (widgets + activity). "La casa" (data, members, modules) lives in /casa.
+const dashboardRoute = createRoute({ getParentRoute: () => householdRoute, path: '/', component: DashboardPage })
+const settingsRoute = createRoute({ getParentRoute: () => householdRoute, path: '/casa', component: HouseholdPage })
 const profileRoute = createRoute({ getParentRoute: () => householdRoute, path: '/profile', component: ProfilePage })
+
+/**
+ * Each registered module mounts under /h/$householdId/<id> behind ModuleGate
+ * (rendered only when active in that household). Typed as the generic
+ * "$moduleId" segment so links to any module page type-check.
+ */
+const moduleRoutes = modules.map((m) => {
+  if (RESERVED_MODULE_IDS.includes(m.id)) throw new Error(`El id de módulo «${m.id}» está reservado`)
+  const layout = createRoute({
+    getParentRoute: () => householdRoute,
+    path: m.id as '$moduleId',
+    component: function ModuleLayout() {
+      return <ModuleGate moduleId={m.id} />
+    },
+  })
+  return layout.addChildren(m.routes(layout) as [])
+})
 
 const routeTree = rootRoute.addChildren([
   loginRoute,
   joinRoute,
   accessRoute,
-  authedRoute.addChildren([indexRoute, adminRoute, householdRoute.addChildren([householdIndexRoute, profileRoute])]),
+  authedRoute.addChildren([indexRoute, adminRoute, householdRoute.addChildren([dashboardRoute, settingsRoute, profileRoute, ...moduleRoutes])]),
 ])
 
 export function createAppRouter(history?: RouterHistory) {
@@ -89,5 +112,12 @@ export const router = createAppRouter()
 declare module '@tanstack/react-router' {
   interface Register {
     router: typeof router
+  }
+}
+
+declare module '@tanstack/history' {
+  interface HistoryState {
+    /** Shown once by the selector after leaving a household the user cannot see. */
+    notice?: 'no-access'
   }
 }

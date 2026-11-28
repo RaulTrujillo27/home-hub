@@ -29,3 +29,55 @@ export function renderApp(path: string) {
   )
   return router
 }
+
+export type ModuleItemFixture = { id: string; dependencies: string[]; enabled: boolean; settings: unknown }
+
+export const moduleItem = (id: string, enabled: boolean, dependencies: string[] = []): ModuleItemFixture => ({ id, dependencies, enabled, settings: {} })
+
+const MODULES_GET = /^\/api\/hub\/households\/([^/]+)\/modules$/
+
+type SendOptions = { method?: string; body?: unknown }
+
+function isModulesGet(path: unknown, options?: SendOptions) {
+  return typeof path === 'string' && MODULES_GET.test(path) && (!options?.method || options.method === 'GET')
+}
+
+/**
+ * pb.send mock for the shell: GET /api/hub/households/{id}/modules answers from
+ * `modules` (by household id; an Error rejects; missing → no modules). Every
+ * other call takes the next of `results` (an Error rejects, a function is
+ * called with (path, options), anything else resolves); the last one repeats.
+ */
+export function mockHubSend(modules: Record<string, ModuleItemFixture[] | Error> = {}, ...results: unknown[]) {
+  const spy = vi.isMockFunction(pb.send) ? vi.mocked(pb.send) : vi.spyOn(pb, 'send')
+  let i = 0
+  spy.mockImplementation((async (path: string, options?: SendOptions) => {
+    if (isModulesGet(path, options)) {
+      const items = modules[MODULES_GET.exec(path)![1]!] ?? []
+      if (items instanceof Error) throw items
+      return { items: structuredClone(items) }
+    }
+    const result = results[Math.min(i++, results.length - 1)]
+    if (result instanceof Error) throw result
+    if (typeof result === 'function') return result(path, options)
+    return result
+  }) as never)
+  return spy
+}
+
+/** Calls to pb.send other than the shell's GET of the household modules. */
+export function hubCalls(send: { mock: { calls: unknown[][] } }) {
+  return send.mock.calls.filter(([path, options]) => !isModulesGet(path, options as SendOptions))
+}
+
+export function listResult<T>(items: T[], page = 1, totalPages = 1, perPage = 20) {
+  return { page, perPage, totalItems: items.length, totalPages, items }
+}
+
+/** Activity feed mock: every page answers `items` (or rejects with an Error). */
+export function mockActivity(items: unknown[] | Error = []) {
+  return vi.spyOn(pb.collection('activity'), 'getList').mockImplementation((async () => {
+    if (items instanceof Error) throw items
+    return listResult(items)
+  }) as never)
+}

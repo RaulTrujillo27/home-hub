@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { pb } from '../../lib/pb'
 import { queryClient } from '../../lib/queryClient'
-import { apiError, renderApp, signIn } from '../../test/utils'
+import { apiError, hubCalls, mockActivity, mockHubSend, renderApp, signIn } from '../../test/utils'
 
 const LAST = 'hub.lastHousehold'
 const casaA = { id: 'h1', collectionId: 'c', collectionName: 'households', name: 'Casa Pérez', icon: '🏡', timezone: 'Europe/Madrid', currency: 'EUR' }
@@ -22,6 +22,9 @@ function mockApi({ mine = [casaA], members = [mem('m1', ana, casaA)], household 
     if (household instanceof Error) throw household
     return { ...household, id }
   }) as never)
+  // The household shell also loads the modules (GET via pb.send) and the panel's activity.
+  mockHubSend()
+  mockActivity()
 }
 
 function type(label: string | RegExp, value: string) {
@@ -52,7 +55,7 @@ describe('selector de casa', () => {
     mockApi({ mine: [casaA, casaB], household: casaB })
     const router = renderApp('/')
     await waitFor(() => expect(router.state.location.pathname).toBe('/h/h2'))
-    expect(await screen.findByRole('heading', { name: 'La casa' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Panel' })).toBeInTheDocument()
   })
 
   it('olvida una casa recordada a la que ya no pertenece y muestra la lista', async () => {
@@ -70,7 +73,7 @@ describe('selector de casa', () => {
     mockApi({ mine: [casaA, casaB], household: casaB })
     const router = renderApp('/')
     fireEvent.click(await screen.findByRole('link', { name: /Abuelos/ }))
-    expect(await screen.findByRole('heading', { name: 'La casa' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Panel' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/h/h2')
     expect(localStorage.getItem(LAST)).toBe('h2')
   })
@@ -83,6 +86,7 @@ describe('selector de casa', () => {
     expect(await screen.findByRole('link', { name: /Amigos/ })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/')
     expect(localStorage.getItem(LAST)).toBeNull()
+    expect(screen.getByText('No tienes acceso a esa casa o ya no existe.')).toBeInTheDocument()
   })
 })
 
@@ -92,7 +96,7 @@ describe('La casa', () => {
     mockApi({
       members: [mem('m1', ana, casaA, { nickname: 'Anita', color: '#2563EB' }), mem('m2', luis, casaA, { role: 'owner', relation: 'Padre' })],
     })
-    renderApp('/h/h1')
+    renderApp('/h/h1/casa')
     expect(await screen.findByText('Anita (tú)')).toBeInTheDocument()
     const card = screen.getByText('Luis').closest('li')!
     expect(within(card).getByText(/Padre/)).toBeInTheDocument()
@@ -104,27 +108,34 @@ describe('La casa', () => {
     expect(screen.queryByRole('button', { name: 'Editar datos' })).not.toBeInTheDocument()
   })
 
+  it('cada miembro lleva su Avatar con iniciales sobre el color de su membership', async () => {
+    signIn(anaRecord)
+    mockApi({ members: [mem('m1', ana, casaA, { nickname: 'Anita', color: '#2563EB' })] })
+    renderApp('/h/h1/casa')
+    const card = (await screen.findByText('Anita (tú)')).closest('li')!
+    const avatar = within(card).getByText('A')
+    expect(avatar).toHaveAttribute('aria-hidden', 'true')
+    expect(avatar).toHaveStyle({ backgroundColor: '#2563EB' })
+  })
+
   it('el admin de plataforma puede editar los datos aunque no sea owner', async () => {
     signIn({ ...anaRecord, platform_role: 'admin' })
     mockApi()
-    renderApp('/h/h1')
+    renderApp('/h/h1/casa')
     expect(await screen.findByRole('button', { name: 'Editar datos' })).toBeInTheDocument()
   })
 
   it('el owner edita los datos y ve en línea los errores del servidor', async () => {
     signIn(anaRecord)
     mockApi({ members: [mem('m1', ana, casaA, { role: 'owner' })] })
-    const send = vi
-      .spyOn(pb, 'send')
-      .mockRejectedValueOnce(apiError(400, 'La moneda debe ser un código ISO 4217'))
-      .mockResolvedValueOnce({ ...casaA, name: 'Casa Nueva' })
-    renderApp('/h/h1')
+    const send = mockHubSend({}, apiError(400, 'La moneda debe ser un código ISO 4217'), { ...casaA, name: 'Casa Nueva' })
+    renderApp('/h/h1/casa')
     fireEvent.click(await screen.findByRole('button', { name: 'Editar datos' }))
     type('Nombre de la casa', 'Casa Nueva')
     fireEvent.click(screen.getByRole('button', { name: 'Guardar datos' }))
     expect(await screen.findByText('La moneda debe ser un código ISO 4217')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Guardar datos' }))
-    await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(hubCalls(send)).toHaveLength(2))
     expect(send).toHaveBeenLastCalledWith('/api/hub/households/h1', {
       method: 'PATCH',
       body: { name: 'Casa Nueva', icon: '🏡', timezone: 'Europe/Madrid', currency: 'EUR' },
@@ -169,10 +180,7 @@ describe('perfiles', () => {
   it('guarda el perfil en esta casa con un color de la paleta', async () => {
     signIn(anaRecord)
     mockApi()
-    const send = vi
-      .spyOn(pb, 'send')
-      .mockRejectedValueOnce(apiError(400, 'El apodo debe tener como máximo 50 caracteres'))
-      .mockResolvedValueOnce({})
+    const send = mockHubSend({}, apiError(400, 'El apodo debe tener como máximo 50 caracteres'), {})
     renderApp('/h/h1/profile')
     await screen.findByLabelText('Apodo')
     type('Apodo', 'Anita')
@@ -195,7 +203,7 @@ describe('gestión de miembros', () => {
   it('el owner y el admin ven los controles; un miembro no', async () => {
     signIn(anaRecord)
     mockApi({ members: [owner(), mem('m2', luis, casaA)] })
-    renderApp('/h/h1')
+    renderApp('/h/h1/casa')
     expect(await screen.findByRole('button', { name: 'Añadir miembro' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Quitar a Luis' })).toBeInTheDocument()
   })
@@ -203,7 +211,7 @@ describe('gestión de miembros', () => {
   it('el admin de plataforma ve los controles aunque no sea owner', async () => {
     signIn({ ...anaRecord, platform_role: 'admin' })
     mockApi({ members: [mem('m2', luis, casaA)] })
-    renderApp('/h/h1')
+    renderApp('/h/h1/casa')
     expect(await screen.findByRole('button', { name: 'Quitar a Luis' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Añadir miembro' })).toBeInTheDocument()
   })
@@ -211,7 +219,7 @@ describe('gestión de miembros', () => {
   it('un miembro normal no ve los controles', async () => {
     signIn(anaRecord)
     mockApi({ members: [mem('m1', ana, casaA), mem('m2', luis, casaA, { role: 'owner' })] })
-    renderApp('/h/h1')
+    renderApp('/h/h1/casa')
     await screen.findByText('Luis')
     expect(screen.queryByRole('button', { name: 'Añadir miembro' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Quitar a/ })).not.toBeInTheDocument()
@@ -221,11 +229,11 @@ describe('gestión de miembros', () => {
     signIn(anaRecord)
     const members = [owner()]
     mockApi({ members })
-    const send = vi.spyOn(pb, 'send').mockImplementation((async () => {
+    const send = mockHubSend({}, () => {
       members.push(mem('m2', luis, casaA))
       return { membership: {}, link: 'https://hub.example.com', emailSent: true }
-    }) as never)
-    renderApp('/h/h1')
+    })
+    renderApp('/h/h1/casa')
     await screen.findByRole('button', { name: 'Añadir miembro' })
     type('Email', 'luis@example.com')
     type('Nombre', 'Luis')
@@ -238,8 +246,8 @@ describe('gestión de miembros', () => {
   it('si falla el correo de bienvenida muestra el aviso y el enlace para compartir', async () => {
     signIn(anaRecord)
     mockApi({ members: [owner()] })
-    vi.spyOn(pb, 'send').mockResolvedValue({ membership: {}, link: 'https://hub.example.com', emailSent: false, message: 'No se ha podido enviar el correo' })
-    renderApp('/h/h1')
+    mockHubSend({}, { membership: {}, link: 'https://hub.example.com', emailSent: false, message: 'No se ha podido enviar el correo' })
+    renderApp('/h/h1/casa')
     await screen.findByRole('button', { name: 'Añadir miembro' })
     type('Email', 'luis@example.com')
     type('Nombre', 'Luis')
@@ -251,8 +259,8 @@ describe('gestión de miembros', () => {
   it('muestra en línea el error del servidor al añadir', async () => {
     signIn(anaRecord)
     mockApi({ members: [owner()] })
-    vi.spyOn(pb, 'send').mockRejectedValue(apiError(400, 'Esa persona ya es miembro de la casa'))
-    renderApp('/h/h1')
+    mockHubSend({}, apiError(400, 'Esa persona ya es miembro de la casa'))
+    renderApp('/h/h1/casa')
     await screen.findByRole('button', { name: 'Añadir miembro' })
     type('Email', 'luis@example.com')
     fireEvent.click(screen.getByRole('button', { name: 'Añadir miembro' }))
@@ -264,14 +272,14 @@ describe('gestión de miembros', () => {
     signIn(anaRecord)
     const members = [owner(), mem('m2', luis, casaA)]
     mockApi({ members })
-    const send = vi.spyOn(pb, 'send').mockImplementation((async () => {
+    const send = mockHubSend({}, () => {
       members.pop()
-    }) as never)
-    renderApp('/h/h1')
+    })
+    renderApp('/h/h1/casa')
     fireEvent.click(await screen.findByRole('button', { name: 'Quitar a Luis' }))
     expect(screen.getByText(/¿Quitar a Luis de la casa\?/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
-    expect(send).not.toHaveBeenCalled()
+    expect(hubCalls(send)).toHaveLength(0)
     fireEvent.click(screen.getByRole('button', { name: 'Quitar a Luis' }))
     fireEvent.click(screen.getByRole('button', { name: 'Sí, quitar' }))
     await waitFor(() => expect(screen.queryByText('Luis')).not.toBeInTheDocument())
@@ -281,8 +289,8 @@ describe('gestión de miembros', () => {
   it('muestra en línea el error al quitar (único owner)', async () => {
     signIn(anaRecord)
     mockApi({ members: [owner()] })
-    vi.spyOn(pb, 'send').mockRejectedValue(apiError(400, 'No puedes salir: eres el único owner de la casa'))
-    renderApp('/h/h1')
+    mockHubSend({}, apiError(400, 'No puedes salir: eres el único owner de la casa'))
+    renderApp('/h/h1/casa')
     fireEvent.click(await screen.findByRole('button', { name: 'Quitar a Ana' }))
     fireEvent.click(screen.getByRole('button', { name: 'Sí, quitar' }))
     expect(await screen.findByText('No puedes salir: eres el único owner de la casa')).toBeInTheDocument()
@@ -292,8 +300,8 @@ describe('gestión de miembros', () => {
     localStorage.setItem(LAST, 'h1')
     signIn(anaRecord)
     mockApi({ mine: [casaA, casaB], members: [owner(), mem('m2', luis, casaA, { role: 'owner' })] })
-    vi.spyOn(pb, 'send').mockResolvedValue(undefined)
-    const router = renderApp('/h/h1')
+    mockHubSend({}, undefined)
+    const router = renderApp('/h/h1/casa')
     fireEvent.click(await screen.findByRole('button', { name: 'Quitar a Ana' }))
     fireEvent.click(screen.getByRole('button', { name: 'Sí, quitar' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/'))

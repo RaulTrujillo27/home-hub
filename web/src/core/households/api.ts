@@ -27,6 +27,7 @@ export const keys = {
   myHouseholds: (userId: string) => ['me', userId, 'households'] as const,
   household: (householdId: string) => ['household', householdId] as const,
   members: (householdId: string) => ['household', householdId, 'members'] as const,
+  modules: (householdId: string) => ['household', householdId, 'modules'] as const,
 }
 
 const LAST_KEY = 'hub.lastHousehold'

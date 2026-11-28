@@ -1,7 +1,8 @@
 import { useId, useState, type FormEvent } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { Button, Field } from '../../ui/form'
+import { Button } from '../../ui/Button'
+import { Field } from '../../ui/form'
 import { expectedMessage, isUnexpected } from '../auth/errors'
 import { addMember, forgetLastHousehold, keys, memberName, removeMember, type Membership } from './api'
 

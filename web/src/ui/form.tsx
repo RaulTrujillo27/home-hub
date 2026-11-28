@@ -1,4 +1,4 @@
-import { useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
+import { useId, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
 
 type FieldProps = InputHTMLAttributes<HTMLInputElement> & {
   label: string
@@ -37,22 +37,6 @@ export function Field({ label, hint, error, id, className = '', ...input }: Fiel
         </p>
       )}
     </div>
-  )
-}
-
-type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' }
-
-export function Button({ variant = 'primary', className = '', type = 'button', ...props }: ButtonProps) {
-  const look =
-    variant === 'primary'
-      ? 'bg-brand-600 text-white active:bg-brand-700 disabled:opacity-60'
-      : 'border border-slate-300 bg-white text-slate-800 active:bg-slate-100 disabled:opacity-60'
-  return (
-    <button
-      type={type}
-      className={`min-h-11 rounded-xl px-5 font-semibold outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 ${look} ${className}`}
-      {...props}
-    />
   )
 }
 

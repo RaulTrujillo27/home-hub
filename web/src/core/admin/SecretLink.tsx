@@ -1,6 +1,6 @@
 import { useId, useMemo, useRef, useState } from 'react'
 import { encode } from 'uqr'
-import { Button } from '../../ui/form'
+import { Button } from '../../ui/Button'
 
 /**
  * Read-only, copyable field for a one-time link. The value lives only in the

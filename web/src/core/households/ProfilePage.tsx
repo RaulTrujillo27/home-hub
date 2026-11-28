@@ -1,8 +1,10 @@
 import { useId, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getRouteApi, Link } from '@tanstack/react-router'
-import { Button, Field } from '../../ui/form'
-import { ErrorNotice, Loading } from '../../ui/states'
+import { Button } from '../../ui/Button'
+import { Field } from '../../ui/form'
+import { ErrorState } from '../../ui/ErrorState'
+import { Skeleton } from '../../ui/Skeleton'
 import { expectedMessage, isUnexpected } from '../auth/errors'
 import { useSession } from '../auth/session'
 import { keys, membersQuery, profileErrorMessage, updateGlobalProfile, updateMemberProfile, type GlobalProfile, type Membership } from './api'
@@ -38,8 +40,8 @@ export function ProfilePage() {
         <h1 className="text-3xl font-bold tracking-tight">Mi perfil</h1>
       </div>
       <GlobalProfileForm />
-      {members.isPending && <Loading label="Cargando tu perfil en esta casa…" />}
-      {members.isError && <ErrorNotice message={expectedMessage(members.error)} onRetry={() => void members.refetch()} />}
+      {members.isPending && <Skeleton label="Cargando tu perfil en esta casa…" />}
+      {members.isError && <ErrorState message={expectedMessage(members.error)} onRetry={() => void members.refetch()} />}
       {mine && <MemberProfileForm membership={mine} />}
     </main>
   )

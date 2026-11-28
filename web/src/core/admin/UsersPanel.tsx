@@ -1,7 +1,8 @@
 import { useId } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Button } from '../../ui/form'
-import { ErrorNotice, Loading } from '../../ui/states'
+import { Button } from '../../ui/Button'
+import { ErrorState } from '../../ui/ErrorState'
+import { Skeleton } from '../../ui/Skeleton'
 import { expectedMessage, isUnexpected } from '../auth/errors'
 import { adminUsersQuery, createAccessLink, formatDate, type AdminUser } from './api'
 import { SecretLink } from './SecretLink'
@@ -13,8 +14,8 @@ export function UsersPanel() {
   const q = useQuery(adminUsersQuery())
   return (
     <div className="flex flex-col gap-4">
-      {q.isPending && <Loading label="Cargando usuarios…" />}
-      {q.isError && <ErrorNotice message={expectedMessage(q.error, { hub: true })} onRetry={() => void q.refetch()} />}
+      {q.isPending && <Skeleton label="Cargando usuarios…" />}
+      {q.isError && <ErrorState message={expectedMessage(q.error, { hub: true })} onRetry={() => void q.refetch()} />}
       {q.data?.length === 0 && <p className="text-slate-600">Todavía no hay usuarios.</p>}
       {!!q.data?.length && (
         <ul aria-label="Usuarios" className="flex flex-col gap-3">

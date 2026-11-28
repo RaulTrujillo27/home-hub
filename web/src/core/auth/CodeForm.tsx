@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { Button, Field } from '../../ui/form'
+import { Button } from '../../ui/Button'
+import { Field } from '../../ui/form'
 import { expectedMessage, isUnexpected } from './errors'
 import { requestCode, verifyCode } from './otp'
 

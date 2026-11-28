@@ -1,7 +1,9 @@
 import { useId, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Field } from '../../ui/form'
-import { ErrorNotice, Loading } from '../../ui/states'
+import { Button } from '../../ui/Button'
+import { Field } from '../../ui/form'
+import { ErrorState } from '../../ui/ErrorState'
+import { Skeleton } from '../../ui/Skeleton'
 import { expectedMessage, isUnexpected } from '../auth/errors'
 import {
   adminHouseholdsQuery,
@@ -36,8 +38,8 @@ export function CodesPanel() {
     <div className="flex flex-col gap-4">
       <CreateCode />
       <h3 className="text-lg font-semibold">Códigos creados</h3>
-      {q.isPending && <Loading label="Cargando códigos…" />}
-      {q.isError && <ErrorNotice message={expectedMessage(q.error, { hub: true })} onRetry={() => void q.refetch()} />}
+      {q.isPending && <Skeleton label="Cargando códigos…" />}
+      {q.isError && <ErrorState message={expectedMessage(q.error, { hub: true })} onRetry={() => void q.refetch()} />}
       {q.data?.length === 0 && <p className="text-slate-600">Todavía no has creado códigos.</p>}
       {!!q.data?.length && (
         <ul aria-label="Códigos creados" className="flex flex-col gap-3">
