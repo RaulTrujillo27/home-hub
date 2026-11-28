@@ -1,4 +1,4 @@
-import { useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
 
 type FieldProps = InputHTMLAttributes<HTMLInputElement> & {
   label: string
@@ -66,5 +66,24 @@ export function AuthLayout({ title, children }: { title: string; children: React
       </div>
       {children}
     </main>
+  )
+}
+
+type SelectProps = SelectHTMLAttributes<HTMLSelectElement> & { label: string }
+
+export function Select({ label, id, className = '', children, ...select }: SelectProps) {
+  const auto = useId()
+  const selectId = id ?? auto
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={selectId} className="font-medium text-slate-800">{label}</label>
+      <select
+        id={selectId}
+        className={`min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-brand-600 ${className}`}
+        {...select}
+      >
+        {children}
+      </select>
+    </div>
   )
 }
