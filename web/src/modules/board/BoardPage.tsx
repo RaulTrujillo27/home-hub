@@ -20,7 +20,7 @@ export function BoardPage() {
   const { members } = useMembership(householdId)
   const [editing, setEditing] = useState<Editing>(null)
   const create = () => setEditing({ note: null })
-  const loading = q.isPending || members.isPending
+  const loading = q.isPending || (q.isSuccess && members.isPending)
 
   return (
     <main className="mx-auto flex max-w-md flex-col gap-4 px-4 py-6">

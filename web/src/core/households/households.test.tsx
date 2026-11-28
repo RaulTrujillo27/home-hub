@@ -108,6 +108,16 @@ describe('La casa', () => {
     expect(screen.queryByRole('button', { name: 'Editar datos' })).not.toBeInTheDocument()
   })
 
+  it('cada miembro lleva su Avatar con iniciales sobre el color de su membership', async () => {
+    signIn(anaRecord)
+    mockApi({ members: [mem('m1', ana, casaA, { nickname: 'Anita', color: '#2563EB' })] })
+    renderApp('/h/h1/casa')
+    const card = (await screen.findByText('Anita (tú)')).closest('li')!
+    const avatar = within(card).getByText('A')
+    expect(avatar).toHaveAttribute('aria-hidden', 'true')
+    expect(avatar).toHaveStyle({ backgroundColor: '#2563EB' })
+  })
+
   it('el admin de plataforma puede editar los datos aunque no sea owner', async () => {
     signIn({ ...anaRecord, platform_role: 'admin' })
     mockApi()

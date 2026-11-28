@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getRouteApi, Link } from '@tanstack/react-router'
+import { Avatar } from '../../ui/Avatar'
 import { Button } from '../../ui/Button'
 import { Field } from '../../ui/form'
 import { ErrorState } from '../../ui/ErrorState'
@@ -74,7 +75,7 @@ function MemberCard({ member: m, self, canManage }: { member: Membership; self: 
   ]
   return (
     <li className="flex gap-3 rounded-2xl border border-slate-200 bg-white p-4">
-      <span aria-hidden="true" className="mt-1 size-8 shrink-0 rounded-full border border-slate-200" style={{ background: m.color || '#e2e8f0' }} />
+      <Avatar name={memberName(m)} color={m.color} />
       <div className="flex min-w-0 flex-col gap-1">
         <p className="break-words font-semibold">{`${memberName(m)}${self ? ' (tú)' : ''}`}</p>
         {details.length > 0 && <p className="text-sm text-slate-600">{details.join(' · ')}</p>}

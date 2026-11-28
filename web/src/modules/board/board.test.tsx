@@ -84,6 +84,23 @@ describe('pantalla del tablón', () => {
     expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument()
   })
 
+  it('carga: esqueleto mientras llegan las notas', async () => {
+    signIn(ana)
+    mockHousehold()
+    vi.spyOn(notesApi(), 'getFullList').mockReturnValue(new Promise(() => {}))
+    renderApp('/h/h1/board')
+    expect(await screen.findByText('Cargando notas…')).toBeInTheDocument()
+  })
+
+  it('si fallan las notas mientras cargan los miembros, solo se ve el error', async () => {
+    signIn(ana)
+    mockHousehold('member', apiError(0, 'Failed to fetch'))
+    vi.spyOn(pb.collection('memberships'), 'getFullList').mockReturnValue(new Promise(() => {}))
+    renderApp('/h/h1/board')
+    expect(await screen.findByText(/No se puede conectar/)).toBeInTheDocument()
+    expect(screen.queryByText('Cargando notas…')).not.toBeInTheDocument()
+  })
+
   it('crea una nota como autor, con color, y valida el texto vacío', async () => {
     signIn(ana)
     mockHousehold()
