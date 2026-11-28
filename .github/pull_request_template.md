@@ -1,7 +1,7 @@
 Closes #
 
 ## Resumen
-<!-- Qué cambia y por qué, en 2-4 líneas. Una fase = una PR (~500 líneas nuevas como máximo). -->
+<!-- Qué cambia y por qué, en 2-4 líneas. Una fase = una PR (~500 líneas nuevas de código (sin contar tests) como máximo). -->
 
 ## Agentes usados
 - [ ] organizer

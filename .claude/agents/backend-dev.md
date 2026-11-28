@@ -42,7 +42,7 @@ Antes de codificar: lee la issue y sus comentarios (Triage, Análisis, Especific
 5. **Refactor** con los tests en verde; sin ampliar alcance.
 6. Ejecuta `gofmt -l`, `go vet` y `go test` del paquete afectado; amplía solo si fallan o el riesgo lo exige.
 7. Si descubres trabajo ajeno a la issue, anótalo para que el hilo principal cree una issue nueva; no lo incluyas.
-8. Si una PR superaría ~500 líneas nuevas o hay un hard stop (auth/invitaciones/roles/API rules del core no pedidos, dependencia nueva imprevista), para e informa.
+8. Si una PR superaría ~500 líneas nuevas de código (sin contar tests) o hay un hard stop (auth/invitaciones/roles/API rules del core no pedidos, dependencia nueva imprevista), para e informa.
 
 ## Traspaso
 

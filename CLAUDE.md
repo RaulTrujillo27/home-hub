@@ -111,6 +111,6 @@ El propietario **no ejecuta comandos ni slash commands**: Claude los ejecuta por
 - Lógica de negocio en el componente React o en el handler HTTP: va en un servicio del módulo.
 - Copiar a `internal/platform/` o `src/ui/` algo que solo usa un módulo.
 - Construir funcionalidades fuera del alcance de la issue ("ya que estaba…"): abre otra issue.
-- Mezclar varias fases en una PR o superar ~500 líneas nuevas por PR.
+- Mezclar varias fases en una PR o superar ~500 líneas nuevas de código (sin contar tests) por PR.
 - Scraping de webs de supermercados, banca o cualquier integración de terceros sin issue aprobada que lo cubra explícitamente.
 - Imprimir tokens, contraseñas, códigos de invitación o datos personales en logs o salidas de herramientas.
