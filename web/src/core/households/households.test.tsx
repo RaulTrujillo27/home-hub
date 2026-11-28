@@ -17,7 +17,7 @@ type Mock = { mine?: (typeof casaA)[]; members?: ReturnType<typeof mem>[]; house
 
 function mockApi({ mine = [casaA], members = [mem('m1', ana, casaA)], household = casaA }: Mock = {}) {
   vi.spyOn(pb.collection('memberships'), 'getFullList').mockImplementation((async (opts?: { expand?: string }) =>
-    opts?.expand === 'household' ? mine.map((h, i) => mem(`mine${i}`, ana, h)) : members) as never)
+    opts?.expand === 'household' ? mine.map((h, i) => mem(`mine${i}`, ana, h)) : [...members]) as never)
   vi.spyOn(pb.collection('households'), 'getOne').mockImplementation((async (id: string) => {
     if (household instanceof Error) throw household
     return { ...household, id }
@@ -186,5 +186,117 @@ describe('perfiles', () => {
       method: 'PATCH',
       body: { nickname: 'Anita', relation: 'Madre', color: '#2563EB' },
     })
+  })
+})
+
+describe('gestión de miembros', () => {
+  const owner = () => mem('m1', ana, casaA, { role: 'owner' })
+
+  it('el owner y el admin ven los controles; un miembro no', async () => {
+    signIn(anaRecord)
+    mockApi({ members: [owner(), mem('m2', luis, casaA)] })
+    renderApp('/h/h1')
+    expect(await screen.findByRole('button', { name: 'Añadir miembro' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Quitar a Luis' })).toBeInTheDocument()
+  })
+
+  it('el admin de plataforma ve los controles aunque no sea owner', async () => {
+    signIn({ ...anaRecord, platform_role: 'admin' })
+    mockApi({ members: [mem('m2', luis, casaA)] })
+    renderApp('/h/h1')
+    expect(await screen.findByRole('button', { name: 'Quitar a Luis' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Añadir miembro' })).toBeInTheDocument()
+  })
+
+  it('un miembro normal no ve los controles', async () => {
+    signIn(anaRecord)
+    mockApi({ members: [mem('m1', ana, casaA), mem('m2', luis, casaA, { role: 'owner' })] })
+    renderApp('/h/h1')
+    await screen.findByText('Luis')
+    expect(screen.queryByRole('button', { name: 'Añadir miembro' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Quitar a/ })).not.toBeInTheDocument()
+  })
+
+  it('añade un miembro y recarga la lista', async () => {
+    signIn(anaRecord)
+    const members = [owner()]
+    mockApi({ members })
+    const send = vi.spyOn(pb, 'send').mockImplementation((async () => {
+      members.push(mem('m2', luis, casaA))
+      return { membership: {}, link: 'https://hub.example.com', emailSent: true }
+    }) as never)
+    renderApp('/h/h1')
+    await screen.findByRole('button', { name: 'Añadir miembro' })
+    type('Email', 'luis@example.com')
+    type('Nombre', 'Luis')
+    fireEvent.click(screen.getByRole('button', { name: 'Añadir miembro' }))
+    expect(await screen.findByText('Luis')).toBeInTheDocument()
+    expect(send).toHaveBeenCalledWith('/api/hub/households/h1/members', { method: 'POST', body: { email: 'luis@example.com', name: 'Luis' } })
+    expect(screen.getByLabelText('Email')).toHaveValue('')
+  })
+
+  it('si falla el correo de bienvenida muestra el aviso y el enlace para compartir', async () => {
+    signIn(anaRecord)
+    mockApi({ members: [owner()] })
+    vi.spyOn(pb, 'send').mockResolvedValue({ membership: {}, link: 'https://hub.example.com', emailSent: false, message: 'No se ha podido enviar el correo' })
+    renderApp('/h/h1')
+    await screen.findByRole('button', { name: 'Añadir miembro' })
+    type('Email', 'luis@example.com')
+    type('Nombre', 'Luis')
+    fireEvent.click(screen.getByRole('button', { name: 'Añadir miembro' }))
+    expect(await screen.findByText(/No se ha podido enviar el correo/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Enlace para compartir')).toHaveValue('https://hub.example.com')
+  })
+
+  it('muestra en línea el error del servidor al añadir', async () => {
+    signIn(anaRecord)
+    mockApi({ members: [owner()] })
+    vi.spyOn(pb, 'send').mockRejectedValue(apiError(400, 'Esa persona ya es miembro de la casa'))
+    renderApp('/h/h1')
+    await screen.findByRole('button', { name: 'Añadir miembro' })
+    type('Email', 'luis@example.com')
+    fireEvent.click(screen.getByRole('button', { name: 'Añadir miembro' }))
+    const error = await screen.findByText('Esa persona ya es miembro de la casa')
+    expect(screen.getByLabelText('Email')).toHaveAttribute('aria-describedby', expect.stringContaining(error.id))
+  })
+
+  it('quitar pide confirmación: cancelar no hace nada, confirmar llama a DELETE', async () => {
+    signIn(anaRecord)
+    const members = [owner(), mem('m2', luis, casaA)]
+    mockApi({ members })
+    const send = vi.spyOn(pb, 'send').mockImplementation((async () => {
+      members.pop()
+    }) as never)
+    renderApp('/h/h1')
+    fireEvent.click(await screen.findByRole('button', { name: 'Quitar a Luis' }))
+    expect(screen.getByText(/¿Quitar a Luis de la casa\?/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
+    expect(send).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar a Luis' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sí, quitar' }))
+    await waitFor(() => expect(screen.queryByText('Luis')).not.toBeInTheDocument())
+    expect(send).toHaveBeenCalledWith('/api/hub/households/h1/members/u2', { method: 'DELETE' })
+  })
+
+  it('muestra en línea el error al quitar (único owner)', async () => {
+    signIn(anaRecord)
+    mockApi({ members: [owner()] })
+    vi.spyOn(pb, 'send').mockRejectedValue(apiError(400, 'No puedes salir: eres el único owner de la casa'))
+    renderApp('/h/h1')
+    fireEvent.click(await screen.findByRole('button', { name: 'Quitar a Ana' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sí, quitar' }))
+    expect(await screen.findByText('No puedes salir: eres el único owner de la casa')).toBeInTheDocument()
+  })
+
+  it('al quitarse a sí mismo vuelve al selector', async () => {
+    localStorage.setItem(LAST, 'h1')
+    signIn(anaRecord)
+    mockApi({ mine: [casaA, casaB], members: [owner(), mem('m2', luis, casaA, { role: 'owner' })] })
+    vi.spyOn(pb, 'send').mockResolvedValue(undefined)
+    const router = renderApp('/h/h1')
+    fireEvent.click(await screen.findByRole('button', { name: 'Quitar a Ana' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sí, quitar' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+    expect(localStorage.getItem(LAST)).toBeNull()
   })
 })
