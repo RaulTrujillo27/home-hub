@@ -88,6 +88,15 @@ Slash commands (`.claude/commands/`): `/create-issue`, `/new-module`, `/triage`,
 
 El hilo principal (tú) orquesta: elige la issue, lanza agentes, ejecuta `npm run validate`, abre la PR y para en cada gate humano.
 
+## Delegación del propietario (28/11/2026)
+
+El propietario **no ejecuta comandos ni slash commands**: Claude los ejecuta por él, sin pedir que los lance.
+- **Sin pedir permiso:** `/triage`, `/validate`, enriquecer issues, preparar el plan por fases y las sub-issues de una épica, crear issues de trabajo descubierto (`unclassified`), crear etiquetas, ramas, commits, push y PRs.
+- **Siempre con el "go" del propietario** (los gates siguen siendo suyos): pasar una issue a `ready` y empezar su implementación (`/implement-top-priority`); aprobar el plan por fases de una épica (gate 2). El propietario da el "go" en el chat y Claude pone la etiqueta.
+- **Nunca:** hacer merge (gate 3 del propietario), forzar push a `main` ni cerrar issues sin PR mergeada.
+- Cuando haya issues preparadas y listas para empezar, **avisar** al propietario con un resumen corto (qué se hará, en qué orden, decisiones pendientes) y esperar su "go".
+- Comunicación en español y en términos de producto; los detalles técnicos, solo si los pide.
+
 ## Agentes y eficiencia
 
 - Usa **Sonnet 5.5** para tareas sencillas, acotadas e independientes (documentación, tests locales, cambios mecánicos). Usa **Opus 5.5** para código complejo o de varias capas, diseño/arquitectura y cambios con alto riesgo. Si un modelo no está disponible, elige el equivalente disponible; no bloquees la tarea.
