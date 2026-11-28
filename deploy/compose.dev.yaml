@@ -1,0 +1,13 @@
+# Desarrollo (opcional, para quien tenga Docker): captura los correos en local.
+# Uso: docker compose -f deploy/compose.dev.yaml up -d
+# Sin Docker: npm run mail (mismo puerto y misma versión).
+services:
+  mailpit:
+    image: axllent/mailpit:v1.33.1
+    environment:
+      # Acepta cualquier SMTP_USER/SMTP_PASSWORD sin TLS (solo desarrollo).
+      MP_SMTP_AUTH_ACCEPT_ANY: "true"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+    ports:
+      - "127.0.0.1:1025:1025" # SMTP
+      - "127.0.0.1:8025:8025" # UI web

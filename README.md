@@ -16,3 +16,6 @@ npm install
 npm run dev        # backend + web en paralelo
 npm run validate   # gate completo (lo mismo que la CI)
 ```
+
+### Correos en local (códigos de acceso)
+El login es con código por email. En desarrollo, `npm run mail` arranca Mailpit (sin Docker; con Docker: `docker compose -f deploy/compose.dev.yaml up -d`) en SMTP `localhost:1025`. Arranca el servidor con `SMTP_HOST=localhost`, `SMTP_PORT=1025`, `SMTP_SENDER=hub@example.com` (y `HUB_ADMIN_EMAIL` para tener el primer admin) y abre http://localhost:8025 para ver los códigos.

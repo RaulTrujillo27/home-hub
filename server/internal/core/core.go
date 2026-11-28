@@ -13,5 +13,6 @@ func Register(app core.App) error {
 		}
 		return e.Next()
 	})
+	registerAuthHooks(app)
 	return nil
 }

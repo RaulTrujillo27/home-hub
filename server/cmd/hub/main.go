@@ -4,6 +4,7 @@ package main
 
 import (
 	"log"
+	"os"
 
 	"github.com/pocketbase/pocketbase"
 	"github.com/pocketbase/pocketbase/apis"
@@ -24,6 +25,8 @@ func main() {
 	if err := hubcore.Register(app); err != nil {
 		log.Fatal(err)
 	}
+	// SMTP_* and HUB_ADMIN_EMAIL, applied on serve (after migrations).
+	hubcore.ConfigureFromEnv(app, os.Getenv)
 
 	if err := modules.RegisterAll(app, registered); err != nil {
 		log.Fatal(err)
