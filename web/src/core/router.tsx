@@ -8,12 +8,15 @@ import {
 } from '@tanstack/react-router'
 import { pb } from '../lib/pb'
 import { ErrorBoundary } from '../ui/ErrorBoundary'
-import { HomePage } from './HomePage'
 import { AccessPage } from './auth/AccessPage'
 import { JoinPage } from './auth/JoinPage'
 import { LoginPage } from './auth/LoginPage'
 import { AuthedLayout } from './auth/AuthedLayout'
 import { safeRedirect } from './auth/session'
+import { HouseholdLayout } from './households/HouseholdLayout'
+import { HouseholdPage } from './households/HouseholdPage'
+import { ProfilePage } from './households/ProfilePage'
+import { SelectorPage } from './households/SelectorPage'
 
 const rootRoute = createRootRoute({
   component: () => (
@@ -47,9 +50,24 @@ const authedRoute = createRoute({
   component: AuthedLayout,
 })
 
-const indexRoute = createRoute({ getParentRoute: () => authedRoute, path: '/', component: HomePage })
+// "/" enters the last household; "/?switch=true" always shows the selector.
+const indexRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/',
+  validateSearch: (search: Record<string, unknown>): { switch?: true } => (search.switch === true ? { switch: true } : {}),
+  component: SelectorPage,
+})
 
-const routeTree = rootRoute.addChildren([loginRoute, joinRoute, accessRoute, authedRoute.addChildren([indexRoute])])
+const householdRoute = createRoute({ getParentRoute: () => authedRoute, path: '/h/$householdId', component: HouseholdLayout })
+const householdIndexRoute = createRoute({ getParentRoute: () => householdRoute, path: '/', component: HouseholdPage })
+const profileRoute = createRoute({ getParentRoute: () => householdRoute, path: '/profile', component: ProfilePage })
+
+const routeTree = rootRoute.addChildren([
+  loginRoute,
+  joinRoute,
+  accessRoute,
+  authedRoute.addChildren([indexRoute, householdRoute.addChildren([householdIndexRoute, profileRoute])]),
+])
 
 export function createAppRouter(history?: RouterHistory) {
   return createRouter({ routeTree, history })

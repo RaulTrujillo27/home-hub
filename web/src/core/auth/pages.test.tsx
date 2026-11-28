@@ -17,6 +17,11 @@ function authed(record: Record<string, unknown>) {
   }
 }
 
+// "/" is now the household selector: no network in these auth tests.
+beforeEach(() => {
+  vi.spyOn(pb.collection('memberships'), 'getFullList').mockResolvedValue([])
+})
+
 afterEach(() => {
   vi.restoreAllMocks()
   pb.authStore.clear()

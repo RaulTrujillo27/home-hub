@@ -1,0 +1,57 @@
+import { useQuery } from '@tanstack/react-query'
+import { getRouteApi, Link, Navigate } from '@tanstack/react-router'
+import { Loading, ErrorNotice } from '../../ui/states'
+import { expectedMessage } from '../auth/errors'
+import { LogoutButton } from '../auth/LogoutButton'
+import { useSession } from '../auth/session'
+import { getLastHousehold, myHouseholdsQuery } from './api'
+
+const route = getRouteApi('/authed/')
+
+/** "/": enters the last valid household (or the only one); otherwise lets the user pick. */
+export function SelectorPage() {
+  const user = useSession()!
+  const { switch: picking } = route.useSearch()
+  const q = useQuery(myHouseholdsQuery(user.id))
+  const list = q.data ?? []
+
+  if (q.isSuccess && !picking) {
+    const last = getLastHousehold()
+    const target = list.find((h) => h.id === last) ?? (list.length === 1 ? list[0] : undefined)
+    if (target) return <Navigate to="/h/$householdId" params={{ householdId: target.id }} replace />
+  }
+
+  return (
+    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-6 px-4 py-8">
+      <div className="flex flex-col gap-1">
+        <p className="text-sm font-semibold uppercase tracking-wide text-brand-600">Hub Familiar</p>
+        {q.isSuccess && (
+          <h1 className="text-3xl font-bold tracking-tight">{list.length ? 'Elige una casa' : 'Aún no perteneces a ninguna casa'}</h1>
+        )}
+        <p className="break-all text-slate-600">Has entrado como {user.name || user.email}</p>
+      </div>
+      {q.isPending && <Loading label="Cargando tus casas…" />}
+      {q.isError && <ErrorNotice message={expectedMessage(q.error)} onRetry={() => void q.refetch()} />}
+      {q.isSuccess && list.length === 0 && (
+        <p className="text-slate-700">Cuando alguien te añada a su casa, aparecerá aquí. Si te han dado un enlace para crear tu casa, ábrelo.</p>
+      )}
+      {list.length > 0 && (
+        <ul className="flex flex-col gap-2">
+          {list.map((h) => (
+            <li key={h.id}>
+              <Link
+                to="/h/$householdId"
+                params={{ householdId: h.id }}
+                className="flex min-h-14 items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 text-lg font-semibold outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
+              >
+                <span aria-hidden="true">{h.icon || '🏠'}</span>
+                <span className="truncate">{h.name}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      <LogoutButton />
+    </main>
+  )
+}

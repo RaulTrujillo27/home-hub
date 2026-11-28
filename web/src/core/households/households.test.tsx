@@ -1,0 +1,190 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { pb } from '../../lib/pb'
+import { queryClient } from '../../lib/queryClient'
+import { apiError, renderApp, signIn } from '../../test/utils'
+
+const LAST = 'hub.lastHousehold'
+const casaA = { id: 'h1', collectionId: 'c', collectionName: 'households', name: 'Casa Pérez', icon: '🏡', timezone: 'Europe/Madrid', currency: 'EUR' }
+const casaB = { ...casaA, id: 'h2', name: 'Abuelos', icon: '' }
+const ana = { id: 'u1', name: 'Ana', birthday: '', allergies: ['Gluten'], dislikes: [] }
+const luis = { id: 'u2', name: 'Luis', birthday: '1990-05-03 00:00:00.000Z', allergies: ['Nueces'], dislikes: ['Coliflor'] }
+
+function mem(id: string, user: { id: string }, household: { id: string }, extra: Record<string, unknown> = {}) {
+  return { id, user: user.id, household: household.id, role: 'member', nickname: '', relation: '', color: '', expand: { user, household }, ...extra }
+}
+
+type Mock = { mine?: (typeof casaA)[]; members?: ReturnType<typeof mem>[]; household?: typeof casaA | Error }
+
+function mockApi({ mine = [casaA], members = [mem('m1', ana, casaA)], household = casaA }: Mock = {}) {
+  vi.spyOn(pb.collection('memberships'), 'getFullList').mockImplementation((async (opts?: { expand?: string }) =>
+    opts?.expand === 'household' ? mine.map((h, i) => mem(`mine${i}`, ana, h)) : members) as never)
+  vi.spyOn(pb.collection('households'), 'getOne').mockImplementation((async (id: string) => {
+    if (household instanceof Error) throw household
+    return { ...household, id }
+  }) as never)
+}
+
+function type(label: string | RegExp, value: string) {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } })
+}
+
+const anaRecord = { id: 'u1', email: 'ana@example.com', name: 'Ana', birthday: '', allergies: ['Gluten'], dislikes: [] }
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  pb.authStore.clear()
+  queryClient.clear()
+  localStorage.clear()
+})
+
+describe('selector de casa', () => {
+  it('sin casas muestra el estado vacío, no un error', async () => {
+    signIn(anaRecord)
+    mockApi({ mine: [] })
+    renderApp('/')
+    expect(await screen.findByRole('heading', { name: 'Aún no perteneces a ninguna casa' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('entra en la última casa recordada si sigue siendo accesible', async () => {
+    localStorage.setItem(LAST, 'h2')
+    signIn(anaRecord)
+    mockApi({ mine: [casaA, casaB], household: casaB })
+    const router = renderApp('/')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/h/h2'))
+    expect(await screen.findByRole('heading', { name: 'La casa' })).toBeInTheDocument()
+  })
+
+  it('olvida una casa recordada a la que ya no pertenece y muestra la lista', async () => {
+    localStorage.setItem(LAST, 'hX')
+    signIn(anaRecord)
+    mockApi({ mine: [casaA, casaB] })
+    renderApp('/')
+    expect(await screen.findByRole('link', { name: /Abuelos/ })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Casa Pérez/ })).toBeInTheDocument()
+    expect(localStorage.getItem(LAST)).toBeNull()
+  })
+
+  it('al elegir una casa la recuerda', async () => {
+    signIn(anaRecord)
+    mockApi({ mine: [casaA, casaB], household: casaB })
+    const router = renderApp('/')
+    fireEvent.click(await screen.findByRole('link', { name: /Abuelos/ }))
+    expect(await screen.findByRole('heading', { name: 'La casa' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/h/h2')
+    expect(localStorage.getItem(LAST)).toBe('h2')
+  })
+
+  it('si la casa ya no es accesible (404) la olvida y vuelve al selector', async () => {
+    localStorage.setItem(LAST, 'h1')
+    signIn(anaRecord)
+    mockApi({ mine: [casaB, { ...casaA, id: 'h3', name: 'Amigos' }], household: apiError(404, 'The requested resource wasn\'t found.') })
+    const router = renderApp('/h/h1')
+    expect(await screen.findByRole('link', { name: /Amigos/ })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/')
+    expect(localStorage.getItem(LAST)).toBeNull()
+  })
+})
+
+describe('La casa', () => {
+  it('muestra los datos y los miembros con su perfil; un miembro no puede editar', async () => {
+    signIn(anaRecord)
+    mockApi({
+      members: [mem('m1', ana, casaA, { nickname: 'Anita', color: '#2563EB' }), mem('m2', luis, casaA, { role: 'owner', relation: 'Padre' })],
+    })
+    renderApp('/h/h1')
+    expect(await screen.findByText('Anita (tú)')).toBeInTheDocument()
+    const card = screen.getByText('Luis').closest('li')!
+    expect(within(card).getByText(/Padre/)).toBeInTheDocument()
+    expect(within(card).getByText('3 de mayo')).toBeInTheDocument()
+    expect(within(card).getByText('Nueces')).toBeInTheDocument()
+    expect(within(card).getByText('Coliflor')).toBeInTheDocument()
+    expect(screen.getByText('Europe/Madrid')).toBeInTheDocument()
+    expect(screen.getByText('EUR')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Editar datos' })).not.toBeInTheDocument()
+  })
+
+  it('el admin de plataforma puede editar los datos aunque no sea owner', async () => {
+    signIn({ ...anaRecord, platform_role: 'admin' })
+    mockApi()
+    renderApp('/h/h1')
+    expect(await screen.findByRole('button', { name: 'Editar datos' })).toBeInTheDocument()
+  })
+
+  it('el owner edita los datos y ve en línea los errores del servidor', async () => {
+    signIn(anaRecord)
+    mockApi({ members: [mem('m1', ana, casaA, { role: 'owner' })] })
+    const send = vi
+      .spyOn(pb, 'send')
+      .mockRejectedValueOnce(apiError(400, 'La moneda debe ser un código ISO 4217'))
+      .mockResolvedValueOnce({ ...casaA, name: 'Casa Nueva' })
+    renderApp('/h/h1')
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar datos' }))
+    type('Nombre de la casa', 'Casa Nueva')
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar datos' }))
+    expect(await screen.findByText('La moneda debe ser un código ISO 4217')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar datos' }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+    expect(send).toHaveBeenLastCalledWith('/api/hub/households/h1', {
+      method: 'PATCH',
+      body: { name: 'Casa Nueva', icon: '🏡', timezone: 'Europe/Madrid', currency: 'EUR' },
+    })
+    expect(await screen.findByRole('link', { name: /Casa Nueva/ })).toBeInTheDocument()
+  })
+})
+
+describe('perfiles', () => {
+  it('guarda el perfil global solo con los campos permitidos', async () => {
+    signIn(anaRecord)
+    mockApi()
+    const update = vi.spyOn(pb.collection('users'), 'update').mockResolvedValue({ ...anaRecord } as never)
+    renderApp('/h/h1/profile')
+    await screen.findByLabelText('Tu nombre')
+    type('Tu nombre', 'Ana María')
+    type('Cumpleaños', '1992-02-29')
+    type('Alergias', 'Marisco')
+    fireEvent.click(screen.getByRole('button', { name: 'Añadir a Alergias' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar Gluten' }))
+    type('No me gusta', 'Brócoli')
+    fireEvent.keyDown(screen.getByLabelText('No me gusta'), { key: 'Enter' })
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar perfil' }))
+    expect(await screen.findByText('Perfil guardado')).toBeInTheDocument()
+    expect(update).toHaveBeenCalledWith('u1', {
+      name: 'Ana María',
+      birthday: '1992-02-29 00:00:00.000Z',
+      allergies: ['Marisco'],
+      dislikes: ['Brócoli'],
+    })
+  })
+
+  it('muestra en línea el error del servidor en el perfil global', async () => {
+    signIn(anaRecord)
+    mockApi()
+    vi.spyOn(pb.collection('users'), 'update').mockRejectedValue(apiError(400, 'La lista de alergias admite como máximo 30 elementos de hasta 50 caracteres'))
+    renderApp('/h/h1/profile')
+    fireEvent.click(await screen.findByRole('button', { name: 'Guardar perfil' }))
+    expect(await screen.findByText(/La lista de alergias admite/)).toBeInTheDocument()
+  })
+
+  it('guarda el perfil en esta casa con un color de la paleta', async () => {
+    signIn(anaRecord)
+    mockApi()
+    const send = vi
+      .spyOn(pb, 'send')
+      .mockRejectedValueOnce(apiError(400, 'El apodo debe tener como máximo 50 caracteres'))
+      .mockResolvedValueOnce({})
+    renderApp('/h/h1/profile')
+    await screen.findByLabelText('Apodo')
+    type('Apodo', 'Anita')
+    type('Relación', 'Madre')
+    fireEvent.click(screen.getByRole('radio', { name: 'Azul' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar en esta casa' }))
+    expect(await screen.findByText('El apodo debe tener como máximo 50 caracteres')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar en esta casa' }))
+    expect(await screen.findByText('Perfil de la casa guardado')).toBeInTheDocument()
+    expect(send).toHaveBeenLastCalledWith('/api/hub/households/h1/profile', {
+      method: 'PATCH',
+      body: { nickname: 'Anita', relation: 'Madre', color: '#2563EB' },
+    })
+  })
+})
