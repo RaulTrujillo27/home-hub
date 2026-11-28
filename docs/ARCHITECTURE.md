@@ -42,47 +42,63 @@ Complementa a `PRODUCT.md` (qué) y `WORKFLOW.md` (cómo trabajamos). Aquí est�
 | CI | GitHub Actions | `npm run validate` en cada PR |
 | Orquestación local | `concurrently` (npm) | `npm run dev` arranca Go + Vite en paralelo y funciona en PowerShell |
 
-## 3. Usuarios, login e invitaciones
+## 3. Usuarios, login y alta
 
-### 3.1 Cuentas
-- Colección auth `users` de PocketBase con **`createRule = null`**: el endpoint estándar de registro está cerrado. Login con **email + contraseña** (`authWithPassword`).
-- `platform_role` (`admin | user`) en `users` distingue al admin de plataforma. Los *superusers* de PocketBase quedan solo para operar (panel `/_/`, restaurar), no para la app.
-- El primer admin se crea en el arranque si no existe, con `HUB_ADMIN_EMAIL`/`HUB_ADMIN_PASSWORD` desde `.env`.
+Modelo decidido el 28/11/2026: **sin contraseñas, sin auto-registro.** Las cuentas solo las crea el backend cuando el admin (o el owner de una casa) añade un email, o al canjear un código de creación de casa. Se entra con **email + código de un solo uso por correo** (OTP nativo de PocketBase).
 
-### 3.2 Alta: `POST /api/hub/join`
-Única forma de crear una cuenta.
-```
-body: { code, email, password, passwordConfirm, name }
-1. Normaliza el código → sha256 → busca en platform_invites o household_invites por hash.
-2. Comprueba: no revocado, no caducado, uses < max_uses.      (si falla → 400 genérico "Código no válido")
-3. En UNA transacción: crea el user · uses++ · si es invitación de casa → crea membership(role del token).
-4. Responde como un login (token + record), así la app entra directamente.
-```
-- Tokens: 32 bytes aleatorios (`crypto/rand`) en base64url. Solo se guarda el **hash**; el valor en claro se muestra una vez (enlace + QR).
-- **Rate limit** de PocketBase activado para `/api/hub/*` y el login, para frenar fuerza bruta.
-- Mensajes de error genéricos: no se revela si un email existe ni por qué falla un código.
-- Usuario que ya tiene cuenta: abre el enlace → login → `POST /api/hub/invites/accept {token}` (autenticado) → membership.
-
-### 3.3 Sesión
-- El SDK JS guarda el JWT en su `authStore` (localStorage en la PWA; en Capacitor también funciona, con la opción de pasarlo a `@capacitor/preferences`). `authRefresh` al abrir la app.
+### 3.1 Cuentas y sesión
+- Colección auth `users` con **`createRule = null`** (registro estándar cerrado), **auth por contraseña desactivada** y **OTP activado** (código de 6 dígitos, caduca a los 10 min). El campo de contraseña interno de PocketBase se rellena con un valor aleatorio que nadie conoce.
+- Login: `requestOTP(email)` → email con el código → `authWithOTP(otpId, code)`. La respuesta de `requestOTP` es igual exista o no el email (sin enumeración; verificarlo con test en la versión fijada de PocketBase).
+- **Rate limit** de PocketBase en `requestOTP`, `authWithOTP` y `/api/hub/*`.
+- Sesión: duración del token de 30 días y `authRefresh` al abrir la app → en la práctica se pide el código pocas veces. El SDK JS guarda el token en su `authStore` (localStorage en la PWA; en Capacitor, opción de `@capacitor/preferences`).
 - **Logout** = `authStore.clear()` + `queryClient.clear()` + borrar la base Dexie + limpiar caches del SW con datos de usuario (requisito de `security-reviewer`).
+- `platform_role` (`admin | user`) en `users` distingue al admin de plataforma. Los *superusers* de PocketBase quedan solo para operar (panel `/_/`, restaurar), no para la app.
+- El primer admin se crea en el arranque si no existe, con `HUB_ADMIN_EMAIL` desde `.env`.
 
-### 3.4 Recuperar contraseña
-- Con SMTP (Brevo/Resend, plan gratis): flujo nativo `requestPasswordReset`.
-- Sin SMTP: el admin de plataforma pulsa "Generar enlace de reseteo" → ruta `/api/hub/admin/reset-link/{userId}` usa el token de reseteo nativo de PocketBase (un solo uso, caduca) y se lo pasa al usuario por WhatsApp.
+### 3.2 Correo (SMTP)
+- Obligatorio desde M1: sin correo no hay login. Proveedor con plan gratuito (Brevo, ~300 emails/día) configurado por variables `SMTP_*`.
+- Plantillas en español: código de acceso y bienvenida a una casa (con el enlace a la app).
+- Desarrollo: **Mailpit** en Docker captura los correos en `http://localhost:8025` (nada sale a internet). Tests: el mailer de pruebas de PocketBase (`tests.TestMailer`), que permite leer el código en el test.
 
-### 3.5 Login con Google (decisión abierta §11.5)
+### 3.3 Camino A — el admin (u owner) añade miembros por email
+`POST /api/hub/households` (solo admin de plataforma) → crea la casa.
+`POST /api/hub/households/{id}/members  { email, name }` (admin de plataforma u owner de esa casa):
+```
+1. Normaliza el email (trim + minúsculas).
+2. En UNA transacción: si no existe el user, lo crea (name, email, contraseña aleatoria) · crea membership(role=member, added_by).
+3. Envía el email de bienvenida con el enlace de la app. Responde también el enlace para poder copiarlo.
+```
+- Si ya es miembro → 400 "Ya es miembro de esta casa". Añadir a alguien que ya tiene cuenta no revela nada que el que añade no sepa (él ya conoce el email).
+- `DELETE /api/hub/households/{id}/members/{userId}`: admin de plataforma u owner; un owner no puede quitarse a sí mismo si es el único owner. Quitar a alguien de su última casa no borra su cuenta (la desactiva el admin si quiere).
+- `PATCH .../members/{userId}/role`: solo admin de plataforma (nombrar o quitar owner).
+
+### 3.4 Camino B — código de creación de casa
+- `POST /api/hub/admin/household-codes` (solo admin) → genera 32 bytes aleatorios (`crypto/rand`) en base64url, guarda **solo el hash**, caducidad (por defecto 14 días), un solo uso. El valor en claro se muestra una vez como enlace `/join/<código>` + QR.
+- `POST /api/hub/join  { code, email, name, household: { name, icon, timezone, currency } }` (público, con rate limit):
+```
+1. Normaliza el código → sha256 → busca en household_codes por hash.
+2. Comprueba: no revocado, no caducado, no usado.     (si falla → 400 genérico "Código no válido")
+3. En UNA transacción: user (lo crea si no existe) · household · membership(role=owner) · marca el código usado (used_by, used_at, household).
+4. Responde 200 sin token: la app pasa directamente a pedir el código OTP de ese email.
+```
+- Mensajes de error genéricos: no se revela si un email existe ni por qué falla un código.
+
+### 3.5 Enlace de acceso de emergencia (si el correo no llega)
+- `POST /api/hub/admin/access-links/{userId}` (solo admin) → token aleatorio, guardado hasheado, un solo uso, caduca en 24 h → enlace `/access/<token>` para mandar por WhatsApp.
+- `POST /api/hub/access { token }` (público, rate limit) → valida y consume el token en transacción → responde como un login (token de sesión + record).
+- Recuperación del propio admin sin correo: comando del binario `hub access-link <email>`, que imprime el enlace **solo en la consola** del servidor (no en logs).
+
+### 3.6 Login con Google (decisión abierta §12.5)
 PocketBase trae OAuth2. Recomendación: **posponer**. Si se activa, solo para **vincular** a una cuenta existente: un hook en el auth OAuth2 rechaza la creación de usuarios nuevos, para que el registro siga cerrado.
 
-### 3.6 Roles y permisos
-| Acción | Regla |
+### 3.7 Roles y permisos
+| Acción | Quién |
 |---|---|
-| Leer datos de la casa / usar módulos | membership de la casa |
-| Invitar, expulsar, activar módulos, editar casa | membership con `role ∈ {owner, admin}` |
-| Cambiar roles | owner/admin, **nunca a sí mismo hacia arriba**; nadie degrada ni expulsa al owner |
-| Transferir propiedad / borrar casa / exportar | solo owner (ruta propia en transacción) |
+| Leer datos de la casa / usar módulos | membership de la casa (el admin de plataforma **también** necesita membership para ver contenido) |
+| Añadir/quitar miembros, activar módulos, editar datos de la casa, exportar | owner de esa casa o admin de plataforma |
+| Crear/borrar casas, nombrar owner, códigos de creación, enlaces de acceso, desactivar cuentas | solo admin de plataforma |
 
-Los cambios de `role` en `memberships` **no** se hacen con `updateRule` genérica: van por rutas `/api/hub/households/{id}/members/...` con la lógica en un servicio Go testeado.
+Ningún cambio de membership ni de `role` pasa por la `updateRule` genérica: van por las rutas `/api/hub/...` anteriores, con la lógica en un servicio Go testeado (`internal/core`). En las colecciones núcleo, `createRule`/`updateRule`/`deleteRule` de `memberships`, `households` y `household_codes` son `null` (solo el backend escribe).
 
 ## 4. Aislamiento entre casas (lo más crítico)
 
@@ -91,7 +107,7 @@ Los cambios de `role` en `memberships` **no** se hacen con `updateRule` genéric
   ```go
   // internal/core/rules
   rules.Member("household")          // list/view/create/update/delete para miembros
-  rules.HouseholdAdmin("household")  // solo owner/admin
+  rules.HouseholdOwner("household")  // solo owner de la casa (el admin de plataforma gestiona vía rutas /api/hub)
   ```
   Implementación inicial (alias para forzar **una sola fila** de memberships):
   `@request.auth.id != "" && @collection.memberships:m.household ?= household && @collection.memberships:m.user ?= @request.auth.id`
@@ -115,7 +131,7 @@ web/src/
   ui/          Button, Sheet, ListItem, EmptyState, ErrorState, Skeleton, Avatar(color), …
   lib/         pb.ts (cliente único), queryClient, i18n (textos en es, centralizados por módulo)
 ```
-- Rutas públicas: `/login`, `/join/:token`, `/reset/:token`. Todo lo demás exige sesión.
+- Rutas públicas: `/login` (email → código), `/join/:code` (camino B), `/access/:token` (enlace de emergencia). Todo lo demás exige sesión. `/admin` solo para `platform_role = admin`.
 - Toda query lleva `householdId` en su key → cambiar de casa no mezcla cachés.
 - Cada pantalla: carga · vacío · error · datos (· offline donde aplique), diseñada a 375 px.
 
@@ -160,7 +176,7 @@ Orden según dependencias (épicas de `BOOTSTRAP.md`). Cada épica se divide en 
 | Hito | Épicas | Resultado visible | Agentes y modelo |
 |---|---|---|---|
 | **M0 Bootstrap** | — | Repo, workflow, esqueleto que compila, CI verde, backlog en GitHub | Tooling: Sonnet · esqueleto web: Sonnet · esqueleto Go + `safehttp`: Opus |
-| **M1 Identidad** | E1 | Alta con código, crear casa, invitar por enlace/QR, perfiles, selector de casa, roles, **tests de aislamiento** | `backend-dev` Opus (reglas y auth son el punto de riesgo) · `frontend-dev` Sonnet · `security-reviewer` Opus |
+| **M1 Identidad** | E1 | Login con código por email, el admin crea casas y añade miembros por email, códigos de creación de casa, perfiles, selector de casa, panel de admin, **tests de aislamiento** | `backend-dev` Opus (reglas y auth son el punto de riesgo) · `frontend-dev` Sonnet · `security-reviewer` Opus |
 | **M2 Shell** | E2 | Panel con widgets, activar módulos por casa, actividad, PWA instalable | backend Opus · frontend Sonnet |
 | **M3 Primer uso real** | E4 (+ E3) | Lista de la compra offline y en tiempo real, desplegada con Tailscale y backups | offline/outbox: Opus · resto: Sonnet · deploy: Sonnet + revisión Opus |
 | **M4 Más módulos** | E5, E6 | Tareas con rotación · gastos con simplificación de deudas | lógica de recurrencia y reparto: Opus · UI: Sonnet |
@@ -177,6 +193,6 @@ Orden según dependencias (épicas de `BOOTSTRAP.md`). Cada épica se divide en 
 | 1 | Nombre e icono | Provisional "Hub Familiar" | Manifest de la PWA (E2), no antes |
 | 2 | Hosting | A (casa + Tailscale Funnel); migrar a C si hace falta | E3 |
 | 3 | Apple / Google Play | PWA + APK directo; pagar solo si hace falta | E9 |
-| 4 | SMTP | Empezar sin SMTP (enlaces del admin); añadir Brevo si molesta | Nada (E1 soporta ambos) |
+| 4 | SMTP | **Decidido:** SMTP desde M1 (login OTP). Brevo gratis; dominio propio solo si los correos caen en spam | E1 (configurar antes de probar con la familia) |
 | 5 | Login con Google | Posponer; solo vincular cuentas existentes | Nada |
 | 6 | Multi-idioma | Solo español, textos centralizados | Nada |

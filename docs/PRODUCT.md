@@ -6,10 +6,10 @@ Versión 1 · 28/11/2026. Sustituye al "plan técnico v2" (enfoque híbrido Meal
 
 ## 1. Visión
 
-> "Me descargo la app con mi pareja y creamos nuestra casa. Mis padres tienen la suya. Se la paso a unos amigos y tienen la suya. Dentro, cada uno sabe quién es quién y usamos las herramientas que nos sirvan."
+> "Creo la casa de mis padres, les añado por su email y les paso el enlace: entran con un código que les llega al correo y ya ven su casa. Yo tengo la mía con mi pareja. A unos amigos les paso un código y ellos crean la suya. Dentro, cada uno sabe quién es quién y usamos las herramientas que nos sirvan."
 
 Principios:
-- **Privado y por invitación.** No es un SaaS abierto: el administrador de la plataforma reparte códigos.
+- **Privado y por invitación.** No es un SaaS abierto: solo el administrador de la plataforma crea casas o reparte códigos para crearlas. Nadie se registra por su cuenta.
 - **Casas aisladas.** Lo de una casa nunca se ve desde otra.
 - **Modular.** Cada herramienta es un módulo activable por casa. Se proponen nuevas herramientas mediante issues (`/new-module`).
 - **Gratis de operar.** Infraestructura 0 €; los costes opcionales (dominio, tiendas de apps) se deciden aparte.
@@ -19,12 +19,13 @@ Principios:
 
 | Actor | Descripción | Puede |
 |---|---|---|
-| **Admin de plataforma** | El propietario de la instancia (Raúl) | Generar/revocar códigos de plataforma, ver lista de casas y usuarios (no su contenido), desactivar cuentas |
-| **Owner de casa** | Quien crea la casa | Todo lo de admin de casa + transferir propiedad, borrar la casa, exportar datos |
-| **Admin de casa** | Miembro con permisos de gestión | Invitar/expulsar miembros (no al owner), activar/desactivar módulos, editar datos de la casa |
+| **Admin de plataforma** | El propietario de la instancia (Raúl) | Crear casas, añadir/quitar miembros por email en **cualquier** casa, activar módulos, nombrar owner, generar/revocar códigos de creación de casa, ver lista de casas y usuarios (**no su contenido**: solo ve datos de una casa si es miembro), desactivar cuentas, generar enlaces de acceso de emergencia |
+| **Owner de casa** | Quien creó la casa con un código, o a quien el admin nombra | Añadir/quitar miembros por email en **su** casa, activar/desactivar módulos, editar datos de la casa, exportar |
 | **Miembro** | Adulto con cuenta | Usar los módulos activos, editar su perfil en esa casa |
 
-MVP: solo adultos con cuenta propia. Futuro (no implementar sin issue): perfiles sin login (niños, mascotas), invitados temporales, tablet compartida con selector "¿Quién eres?" + PIN.
+Una casa puede no tener owner (la gestiona solo el admin de plataforma). Borrar una casa y transferir la propiedad: solo el admin de plataforma en el MVP.
+
+MVP: solo adultos con cuenta propia. Futuro (no implementar sin issue): perfiles sin login (niños, mascotas), invitados temporales, tablet compartida con selector "¿Quién eres?" + PIN, roles de gestión más finos dentro de una casa.
 
 ## 3. Identidad: "quién es quién"
 
@@ -36,21 +37,25 @@ Pantalla **"La casa"**: tarjetas de cada miembro (avatar, apodo, relación, colo
 
 ## 4. Flujos núcleo (MVP)
 
-1. **Alta con código de plataforma** → crear cuenta → crear casa (nombre, icono, zona horaria, moneda) → elegir módulos → invitar.
-2. **Invitación a casa** → enlace o QR con token (caduca, nº de usos, rol) → si no tiene cuenta, la crea en ese momento (el token de casa también habilita el registro) → completa su perfil en esa casa.
-3. **Selector de casa** (si pertenece a varias), recordando la última.
-4. **Panel de la casa**: widgets de los módulos activos + feed de actividad reciente ("Lucía completó *Sacar la basura*").
-5. **Ajustes de casa**: miembros, roles, invitaciones activas, módulos, exportar (JSON/CSV por módulo), borrar casa.
-6. **Recuperar contraseña**: por email si hay SMTP configurado (Brevo/Resend tienen plan gratuito); si no, el admin de plataforma genera un enlace de reseteo de un solo uso.
+**Acceso sin contraseñas:** se entra con el email y un **código de 6 dígitos que llega al correo** (OTP). La sesión dura semanas y se renueva al abrir la app, así que el código se pide pocas veces. Solo pueden entrar emails que ya tengan cuenta; las cuentas solo las crea el sistema en los flujos 1 y 2.
+
+1. **Camino A — el admin crea la casa:** el admin crea la casa (nombre, icono, zona horaria, moneda) → añade miembros por email (y nombre) → cada uno recibe un email de bienvenida con el enlace de la app (el admin también puede copiarlo y mandarlo por WhatsApp) → abre el enlace, escribe su email, recibe el código y entra directamente en su casa → completa su perfil en esa casa.
+2. **Camino B — código de creación de casa:** el admin genera un código (un solo uso, caduca) y lo pasa como enlace `/join/<código>` → la persona escribe su nombre, su email y los datos de su casa → se crea su cuenta (si no existía) y la casa, con ella como **owner** → recibe el código por correo y entra → añade a sus miembros por email como en el camino A.
+3. **Añadir a alguien que ya tiene cuenta** (en otra casa): se añade su email y la casa le aparece sin más.
+4. **Selector de casa** (si pertenece a varias), recordando la última.
+5. **Panel de la casa**: widgets de los módulos activos + feed de actividad reciente ("Lucía completó *Sacar la basura*").
+6. **Ajustes de casa** (admin de plataforma u owner): miembros, módulos, datos de la casa, exportar (JSON/CSV por módulo).
+7. **Panel de admin de plataforma**: casas, usuarios, códigos de creación de casa, enlace de acceso de emergencia.
+8. **Si el correo no llega** (spam, error del proveedor): el admin de plataforma genera un **enlace de acceso** de un solo uso que caduca en 24 h y lo manda por WhatsApp.
 
 ## 5. Modelo de datos núcleo (PocketBase)
 
 ```
 users (auth)        name, avatar, birthday?, allergies[] , dislikes[], platform_role(admin|user)
-platform_invites    code_hash, created_by, expires_at, max_uses, uses, revoked
+household_codes     code_hash, created_by, expires_at, used_by?, used_at?, household?, revoked     (camino B, un solo uso)
 households          name, icon, timezone, currency, created_by
-memberships         user, household, role(owner|admin|member), nickname, relation, color, joined_at   UNIQUE(user,household)
-household_invites   household, token_hash, role, expires_at, max_uses, uses, created_by, revoked
+memberships         user, household, role(owner|member), nickname, relation, color, added_by, joined_at   UNIQUE(user,household)
+access_links        user, token_hash, created_by, expires_at, used_at?                          (enlace de emergencia)
 household_modules   household, module_id, enabled, settings(json)                                   UNIQUE(household,module_id)
 activity            household, actor, module_id, action, ref_collection, ref_id, summary, created
 push_subscriptions  user, endpoint, p256dh, auth, user_agent, created
@@ -159,6 +164,6 @@ Ideas de módulos y mejoras, para alimentar `/new-module`:
 1. Nombre del producto e icono.
 2. Hosting definitivo (A/B/C) y si se compra dominio.
 3. ¿Pagar Apple Developer / Google Play, o quedarse en PWA + APK?
-4. ¿SMTP gratuito para emails (recuperar contraseña, invitaciones) o solo enlaces manuales?
+4. ~~¿SMTP o solo enlaces manuales?~~ **Decidido (28/11/2026): SMTP desde el principio** (login con código por email). Pendiente: proveedor (Brevo, plan gratuito) y remitente; sin dominio propio los correos pueden caer en spam → valorar dominio (~10 €/año) si pasa.
 5. ¿Login con Google además de email/contraseña?
 6. Multi-idioma (por ahora solo español; textos centralizados por módulo para no cerrar la puerta).

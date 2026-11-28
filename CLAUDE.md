@@ -13,7 +13,7 @@ Este fichero se carga en cada sesión. La documentación de referencia está en 
 
 ## Qué es
 
-Plataforma familiar privada, **solo por invitación**, donde cada grupo (una pareja, unos padres, unos amigos) **crea su casa**, invita a sus miembros, cada miembro dice **quién es** (perfil por casa) y la casa activa **apps/módulos** (lista de la compra, tareas, gastos compartidos, menú y recetas…). Un usuario puede pertenecer a varias casas. Grupo de usuarios pequeño (decenas, no miles). Coste de infraestructura objetivo: **0 €**.
+Plataforma familiar privada, **solo por invitación**, donde cada grupo (una pareja, unos padres, unos amigos) tiene **su casa** (la crea el admin de plataforma y añade a sus miembros por email, o alguien la crea con un código que le da el admin), cada miembro dice **quién es** (perfil por casa) y la casa activa **apps/módulos** (lista de la compra, tareas, gastos compartidos, menú y recetas…). Un usuario puede pertenecer a varias casas. Grupo de usuarios pequeño (decenas, no miles). Coste de infraestructura objetivo: **0 €**.
 
 Se usa como **PWA instalable** (offline en la lista de la compra, notificaciones push) y más adelante como **app nativa** empaquetada con Capacitor a partir del mismo código web.
 
@@ -49,7 +49,7 @@ docs/                      ← PRODUCT, WORKFLOW, BOOTSTRAP, docs/modules/<id>.m
 
 1. **Todo funciona por issues.** No se implementa nada sin una issue `ready` (gate humano). Los agentes **nunca hacen merge**. Ver `WORKFLOW.md`.
 2. **Aislamiento entre casas (multi-tenant) es sagrado.** Toda colección de datos de un módulo lleva `household` (relación obligatoria) y sus API rules exigen que `@request.auth.id` sea miembro de esa casa. **Cada colección nueva incluye un test que demuestra que un usuario de otra casa no puede listar, ver, crear, editar ni borrar.** Sin ese test, la PR no se abre.
-3. **Registro cerrado.** La colección `users` tiene `createRule = null`. Solo se crea cuenta consumiendo un código de invitación (plataforma o casa) a través de la ruta propia `/api/hub/join`. Nunca abrir el registro.
+3. **Registro cerrado y sin contraseñas.** La colección `users` tiene `createRule = null` y solo login por código de email (OTP). Las cuentas solo las crea el backend: al añadir un email a una casa (admin de plataforma u owner) o al canjear un código de creación de casa en `/api/hub/join`. Nunca abrir el registro. Detalle en `ARCHITECTURE.md` §3.
 4. **Un módulo es enchufable.** Se registra en un único punto (backend `cmd/hub/main.go`, frontend `web/src/modules/index.ts`), declara su manifiesto (`id`, nombre, icono, rutas, widget del panel, dependencias) y cada casa decide si lo activa. **Ningún módulo importa código interno de otro**: si `meals` necesita añadir a la compra, usa la interfaz pública que `shopping` expone (`shopping.Service`) y lo declara como dependencia.
 5. **Dinero en céntimos enteros** (`int64`), nunca float. Reparto con regla de resto determinista y documentada.
 6. **Fechas en UTC** en base de datos; la casa tiene `timezone` y la UI convierte.

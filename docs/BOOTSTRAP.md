@@ -30,7 +30,7 @@ Crear (con preview y confirmación) estas épicas como issues `unclassified`, co
 
 | # | Épica | Depende de | Contenido (resumen; detalle en `docs/PRODUCT.md`) |
 |---|---|---|---|
-| E1 | `module:core` Identidad, invitaciones y casas | — | §2–§5: colecciones núcleo, `/api/hub/join`, códigos de plataforma, crear casa, invitar por enlace/QR, perfiles global y por casa, selector de casa, ajustes, roles, tests de aislamiento |
+| E1 | `module:core` Identidad, invitaciones y casas | — | §2–§5 y `ARCHITECTURE.md` §3: colecciones núcleo, login OTP por email (SMTP), el admin crea casas y añade miembros por email, códigos de creación de casa (`/api/hub/join`), enlace de acceso de emergencia, perfiles global y por casa, selector de casa, ajustes de casa, panel de admin, roles owner/member, tests de aislamiento |
 | E2 | `module:core` Shell, panel y registro de módulos | E1 | Contrato §6 (Go + TS), activar/desactivar módulos por casa, panel con widgets, feed de actividad, PWA instalable + guía iOS |
 | E3 | `area:deploy` Despliegue gratuito y backups | E2 | Docker, Tailscale Funnel (opción A), backup S3 programado, `deploy/RESTORE.md` probado |
 | E4 | `module:shopping` Lista de la compra offline | E2 | §7.1 completo incluido outbox offline |
