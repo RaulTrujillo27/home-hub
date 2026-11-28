@@ -26,7 +26,7 @@ Lee `docs/WORKFLOW.md` completo (obligatorio) y `CLAUDE.md` antes de empezar.
 - La issue no está `ready`, está `needs-info`/`blocked`, o tiene dependencias abiertas.
 - Cambios en autenticación, invitaciones, roles o API rules del núcleo **sin** que la issue lo diga explícitamente.
 - Dependencia nueva no prevista en la issue.
-- Más de 500 líneas nuevas en una PR.
+- Más de ~500 líneas nuevas de código (sin contar tests) en una PR.
 - Cambios en `deploy/`, CI o release no pedidos por la issue.
 
 Estos se comprueban antes de empezar y de nuevo antes de abrir la PR. Si surge trabajo ajeno a la issue, anótalo como issue nueva `unclassified`; no lo incluyas.
