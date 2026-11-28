@@ -14,6 +14,7 @@ func Register(app core.App) error {
 		return e.Next()
 	})
 	registerAuthHooks(app)
+	registerProfileHooks(app)
 	registerHouseholdRoutes(app)
 	registerHouseholdCodeRoutes(app)
 	registerAccessLinkRoutes(app)
