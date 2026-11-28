@@ -86,7 +86,7 @@ func TestCoreCollectionsIsolation(t *testing.T) {
 		{Name: "users: authenticated signup closed", Method: http.MethodPost, URL: api + "users/records", Body: coretest.Body(t, map[string]any{"email": "x@example.test", "password": "12345678aA", "passwordConfirm": "12345678aA"}), Headers: w.Auth(coretest.Admin), ExpectedStatus: 403, ExpectedContent: forbidden},
 		{Name: "users: co-members visible without email", Method: http.MethodGet, URL: api + "users/records", Headers: w.Auth(coretest.Alice), ExpectedStatus: 200, ExpectedContent: []string{coretest.Alice, coretest.Carol}, NotExpectedContent: []string{coretest.Bob, coretest.Admin, coretest.Carol + "@"}},
 		{Name: "users: trap cannot see other house", Method: http.MethodGet, URL: api + "users/records/" + coretest.Bob, Headers: w.Auth(coretest.Carol), ExpectedStatus: 404, ExpectedContent: forbidden},
-		{Name: "users: no self escalation", Method: http.MethodPatch, URL: api + "users/records/" + coretest.Alice, Body: coretest.Body(t, map[string]any{"platform_role": "admin"}), Headers: w.Auth(coretest.Alice), ExpectedStatus: 403, ExpectedContent: forbidden},
+		{Name: "users: no self escalation", Method: http.MethodPatch, URL: api + "users/records/" + coretest.Alice, Body: coretest.Body(t, map[string]any{"platform_role": "admin"}), Headers: w.Auth(coretest.Alice), ExpectedStatus: 200, ExpectedContent: []string{`"platform_role":"user"`}, AfterTestFunc: fieldIs("users", coretest.Alice, "platform_role", "user")},
 	}
 	for _, s := range scenarios {
 		s.TestAppFactory = w.App
