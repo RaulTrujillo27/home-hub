@@ -7,6 +7,7 @@
     "dev": "concurrently -k -n server,web -c blue,magenta \"npm:dev:server\" \"npm:dev:web\"",
     "dev:server": "cd server && go run ./cmd/hub serve --http=127.0.0.1:8090",
     "dev:web": "npm --prefix web run dev",
+    "mail": "go run github.com/axllent/mailpit@v1.33.1 --smtp 127.0.0.1:1025 --listen 127.0.0.1:8025 --smtp-auth-accept-any --smtp-auth-allow-insecure",
     "build": "npm --prefix web run build && node scripts/copy-web.mjs && cd server && go build -trimpath -o bin/ ./cmd/hub",
     "validate": "node scripts/validate.mjs",
     "e2e": "npm --prefix web run e2e"
