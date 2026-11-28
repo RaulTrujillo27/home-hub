@@ -36,7 +36,7 @@ Antes de codificar: lee la issue y sus comentarios, `CLAUDE.md`, la API que dej�
 5. **Refactor** con tests en verde: reutiliza `src/ui/`; no muevas a `src/ui/` lo que solo usa un módulo.
 6. Registra el módulo solo en `web/src/modules/index.ts` con su `module.ts` (manifiesto).
 7. Ejecuta `npm run lint`, `npm run typecheck` y `npm run test` acotados al alcance; amplía solo si fallan.
-8. Trabajo ajeno a la issue: anótalo para una issue nueva; no lo incluyas. Si una PR superaría ~500 líneas nuevas de código (sin contar tests), para e informa.
+8. Trabajo ajeno a la issue: anótalo para una issue nueva; no lo incluyas.
 
 ## Traspaso
 
