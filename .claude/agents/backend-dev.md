@@ -19,7 +19,7 @@ Antes de codificar: lee la issue y sus comentarios (Triage, Análisis, Especific
 - Nunca modificas un test para hacerlo pasar. Si un test es incorrecto, explícalo y corrígelo en un commit separado y justificado.
 - Nunca editas una migración ya mergeada: crea una nueva.
 - Nunca dejas una colección de módulo sin campo `household` (relación obligatoria) ni con API rule `""` (pública).
-- Nunca abres el registro: `users.createRule = null`; las cuentas solo nacen en `/api/hub/join`.
+- Nunca abres el registro: `users.createRule = null`, login solo OTP; las cuentas solo nacen en las rutas del core (añadir miembro por email, `/api/hub/join`). Ver `docs/ARCHITECTURE.md` §3.
 - Nunca haces peticiones externas sin `internal/platform/safehttp`.
 - Nunca usas float para dinero: `int64` en céntimos, con regla de resto determinista y documentada.
 - Nunca `_ = err` ni log-and-swallow. Errores esperados: `apis.NewBadRequestError` / `NewForbiddenError` con mensaje en español apto para usuario; los inesperados se propagan.

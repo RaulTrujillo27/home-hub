@@ -30,8 +30,8 @@ Es el punto de seguridad más crítico del proyecto. Para **cada colección nuev
 ## Checklist
 
 - [ ] Toda colección con `household` y API rules de pertenencia; test de aislamiento entre casas presente y significativo.
-- [ ] Registro sigue cerrado (`users.createRule = null`); cuentas solo vía `/api/hub/join`.
-- [ ] Tokens y códigos de invitación hasheados, con caducidad y número de usos; no aparecen en logs ni en respuestas (el valor en claro solo se muestra al crearlo).
+- [ ] Registro sigue cerrado (`users.createRule = null`, auth por contraseña desactivada, solo OTP); cuentas solo vía rutas del core (añadir miembro, `/api/hub/join`). `requestOTP` y `/api/hub/join` no permiten enumerar emails.
+- [ ] Códigos de creación de casa y enlaces de acceso hasheados, de un solo uso y con caducidad; no aparecen en logs ni en respuestas (el valor en claro solo se muestra al crearlo).
 - [ ] Cambios de rol: un miembro no puede escalarse; nadie quita al owner salvo transferencia; un admin no expulsa al owner.
 - [ ] Peticiones externas solo vía `internal/platform/safehttp` (SSRF: http/https, IPs privadas/loopback/link-local bloqueadas también tras redirecciones, timeout, límite de tamaño). Nada desde el navegador.
 - [ ] Subida de ficheros: tipo y tamaño limitados.
