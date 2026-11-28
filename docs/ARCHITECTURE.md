@@ -86,9 +86,10 @@ Modelo decidido el 28/11/2026: **sin contraseñas, sin auto-registro.** Las cuen
 - Mensajes de error genéricos: no se revela si un email existe ni por qué falla un código.
 
 ### 3.5 Enlace de acceso de emergencia (si el correo no llega)
-- `POST /api/hub/admin/access-links/{userId}` (solo admin) → token aleatorio, guardado hasheado, un solo uso, caduca en 24 h → enlace `/access/<token>` para mandar por WhatsApp.
+- `POST /api/hub/admin/access-links/{userId}` (solo admin) → token aleatorio, guardado hasheado, un solo uso, caduca en 24 h → enlace `/access#<token>` para mandar por WhatsApp (el token va en el fragmento: el navegador no lo envía, así no llega a `_logs` ni por URL ni por Referer; todas las respuestas llevan `Referrer-Policy: no-referrer`).
 - `POST /api/hub/access { token }` (público, rate limit) → valida y consume el token en transacción → responde como un login (token de sesión + record).
 - Recuperación del propio admin sin correo: comando del binario `hub access-link <email>`, que imprime el enlace **solo en la consola** del servidor (no en logs).
+- Implementación (`internal/core/access_links.go`): crear un enlace borra los no usados de ese usuario; el canje marca `used_at` con un `UPDATE` condicional (un solo ganante) y cualquier fallo responde el mismo 400 "Enlace no válido o caducado". El comando registra `created_by` = el propio usuario. No hay cuentas desactivadas todavía (fuera de E1).
 
 ### 3.6 Login con Google (decisión abierta §12.5)
 PocketBase trae OAuth2. Recomendación: **posponer**. Si se activa, solo para **vincular** a una cuenta existente: un hook en el auth OAuth2 rechaza la creación de usuarios nuevos, para que el registro siga cerrado.
@@ -134,7 +135,7 @@ web/src/
   ui/          Button, Sheet, ListItem, EmptyState, ErrorState, Skeleton, Avatar(color), …
   lib/         pb.ts (cliente único), queryClient, i18n (textos en es, centralizados por módulo)
 ```
-- Rutas públicas: `/login` (email → código), `/join/:code` (camino B), `/access/:token` (enlace de emergencia). Todo lo demás exige sesión. `/admin` solo para `platform_role = admin`.
+- Rutas públicas: `/login` (email → código), `/join/:code` (camino B), `/access#token` (enlace de emergencia; la web lee el token de `location.hash`). Todo lo demás exige sesión. `/admin` solo para `platform_role = admin`.
 - Toda query lleva `householdId` en su key → cambiar de casa no mezcla cachés.
 - Cada pantalla: carga · vacío · error · datos (· offline donde aplique), diseñada a 375 px.
 

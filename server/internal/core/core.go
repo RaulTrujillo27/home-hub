@@ -15,5 +15,6 @@ func Register(app core.App) error {
 	})
 	registerAuthHooks(app)
 	registerHouseholdRoutes(app)
+	registerAccessLinkRoutes(app)
 	return nil
 }

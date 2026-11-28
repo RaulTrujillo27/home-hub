@@ -27,6 +27,8 @@ func main() {
 	}
 	// SMTP_* and HUB_ADMIN_EMAIL, applied on serve (after migrations).
 	hubcore.ConfigureFromEnv(app, os.Getenv)
+	// `hub access-link <email>`: emergency link printed to stdout only.
+	app.RootCmd.AddCommand(hubcore.NewAccessLinkCommand(app))
 
 	if err := modules.RegisterAll(app, registered); err != nil {
 		log.Fatal(err)
