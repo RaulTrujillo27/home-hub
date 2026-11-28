@@ -1,0 +1,58 @@
+name: Feature
+description: Mejora o funcionalidad nueva dentro de un módulo existente
+title: "[Feature] "
+labels: ["unclassified", "type:feature"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Módulo/área
+      description: El organizer aplicará la etiqueta correspondiente en el triage.
+      options:
+        - module:core
+        - module:shopping
+        - module:chores
+        - module:expenses
+        - module:meals
+        - area:pwa
+        - area:deploy
+        - area:mobile
+        - area:workflow
+        - otro (indicar en la descripción)
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problema o necesidad
+      description: "¿Quién la usa y qué no puede hacer hoy?"
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Propuesta y pantallas afectadas
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Criterios de aceptación
+      placeholder: "- [ ] Dado ... cuando ... entonces ..."
+    validations:
+      required: true
+  - type: textarea
+    id: extras
+    attributes:
+      label: Offline, push, roles o integraciones externas
+      description: Indica si toca autenticación, invitaciones, roles o API rules.
+    validations:
+      required: false
+  - type: input
+    id: depends_on
+    attributes:
+      label: Depends on
+      description: "Números de issue de las que depende, p. ej. #12, #15. Déjalo vacío si ninguna."
+      placeholder: "#12"
+    validations:
+      required: false

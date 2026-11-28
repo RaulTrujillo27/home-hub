@@ -1,0 +1,64 @@
+name: Bug
+description: Algo no funciona como debería
+title: "[Bug] "
+labels: ["unclassified", "type:bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "No pegues contraseñas, tokens ni códigos de invitación."
+  - type: dropdown
+    id: area
+    attributes:
+      label: Módulo/área
+      description: El organizer aplicará la etiqueta correspondiente en el triage.
+      options:
+        - module:core
+        - module:shopping
+        - module:chores
+        - module:expenses
+        - module:meals
+        - area:pwa
+        - area:deploy
+        - area:mobile
+        - area:workflow
+        - otro (indicar en la descripción)
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Pasos para reproducir
+      placeholder: "1. Abro la lista de la compra sin conexión\n2. Añado un ítem\n3. ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Resultado esperado y obtenido
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Dispositivo y navegador
+      placeholder: "Android 15, Chrome, PWA instalada"
+    validations:
+      required: false
+  - type: dropdown
+    id: isolation
+    attributes:
+      label: "¿Afecta a datos de otra casa o a la sesión?"
+      options:
+        - "No"
+        - "Sí"
+        - "No lo sé"
+    validations:
+      required: true
+  - type: input
+    id: depends_on
+    attributes:
+      label: Depends on
+      description: "Números de issue de las que depende, p. ej. #12, #15. Déjalo vacío si ninguna."
+      placeholder: "#12"
+    validations:
+      required: false

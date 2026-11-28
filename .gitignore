@@ -1,0 +1,44 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Go
+/server/bin/
+*.exe
+*.test
+*.out
+coverage.*
+
+# PocketBase data
+pb_data/
+**/pb_data/
+
+# Node
+node_modules/
+dist/
+dist-ssr/
+.vite/
+*.tsbuildinfo
+playwright-report/
+test-results/
+.playwright/
+
+# Capacitor
+mobile/android/app/build/
+mobile/ios/App/Pods/
+
+# Editors / OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
+
+# Claude Code local settings
+.claude/settings.local.json
+
+# Web compilada copiada para embeber en el binario (se genera en el build)
+!server/internal/webui/dist/
+server/internal/webui/dist/*
+!server/internal/webui/dist/.gitkeep

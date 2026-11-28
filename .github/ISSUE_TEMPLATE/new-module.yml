@@ -1,0 +1,74 @@
+name: Módulo nuevo
+description: Propón una herramienta nueva para las casas
+title: "Módulo <id>: "
+labels: ["unclassified", "type:new-module"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Módulo/área
+      description: El organizer aplicará la etiqueta correspondiente en el triage.
+      options:
+        - module:core
+        - module:shopping
+        - module:chores
+        - module:expenses
+        - module:meals
+        - area:pwa
+        - area:deploy
+        - area:mobile
+        - area:workflow
+        - otro (indicar en la descripción)
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problema que resuelve
+    validations:
+      required: true
+  - type: textarea
+    id: users
+    attributes:
+      label: Quién la usa y con qué rol
+    validations:
+      required: true
+  - type: textarea
+    id: screens
+    attributes:
+      label: Pantallas clave
+    validations:
+      required: true
+  - type: textarea
+    id: data
+    attributes:
+      label: Datos que maneja
+      description: Indica qué es personal o sensible.
+    validations:
+      required: true
+  - type: textarea
+    id: needs
+    attributes:
+      label: Offline, push, integraciones externas o IA
+    validations:
+      required: false
+  - type: textarea
+    id: widget
+    attributes:
+      label: Widget del panel
+    validations:
+      required: false
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: Fuera de alcance de la primera versión
+    validations:
+      required: false
+  - type: input
+    id: depends_on
+    attributes:
+      label: Depends on
+      description: "Números de issue de las que depende, p. ej. #12, #15. Déjalo vacío si ninguna."
+      placeholder: "#12"
+    validations:
+      required: false
