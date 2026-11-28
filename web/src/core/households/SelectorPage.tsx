@@ -51,6 +51,14 @@ export function SelectorPage() {
           ))}
         </ul>
       )}
+      {user.platform_role === 'admin' && (
+        <Link
+          to="/admin"
+          className="flex min-h-11 items-center justify-center rounded-xl border border-slate-300 bg-white px-5 font-semibold text-slate-800 outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
+        >
+          Panel de administración
+        </Link>
+      )}
       <LogoutButton />
     </main>
   )

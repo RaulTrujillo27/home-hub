@@ -30,7 +30,7 @@ Reglas:
 1. Ninguna issue pasa a implementación sin triage y sin `ready`.
 2. Los agentes **no hacen merge** ni se auto-aprueban.
 3. Si la especificación es ambigua: etiqueta `needs-info`, comenta las preguntas y para. No adivinar.
-4. Una fase = una PR. Si una PR supera ~500 líneas nuevas de código (sin contar tests), dividir. Los tests no cuentan para el límite (decisión del propietario, 28/11/2026), pero cada línea de test debe aportar.
+4. Una fase = una PR; varias fases relacionadas pueden ir en la misma PR. Sin límite de líneas (decisión del propietario, 28/11/2026), pero cada línea, también de test, debe aportar.
 5. Todo lo que se descubre fuera de alcance → nueva issue `unclassified`, no se mete en la PR actual.
 
 ## 2. Etiquetas
@@ -104,7 +104,6 @@ Protocolo: traspasos explícitos ("🔴 Tests en rojo, paso a backend-dev"); el 
 - La issue no está `ready` o está `needs-info`/`blocked`, o tiene dependencias abiertas.
 - Cambios en autenticación, invitaciones, roles o API rules del núcleo **sin** que la issue lo diga explícitamente.
 - Dependencia nueva no prevista en la issue.
-- Más de ~500 líneas nuevas de código (sin contar tests) en una PR.
 - Cambios en `deploy/`, CI o release no pedidos por la issue.
 
 ## 7. Git

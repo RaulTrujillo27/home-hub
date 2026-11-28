@@ -51,7 +51,7 @@ Comentario "Especificación del módulo" con: problema y usuarios; colecciones y
    - Fase 1: backend (migraciones, reglas, servicio, tests de aislamiento).
    - Fase 2: frontend (manifiesto, rutas, pantallas, widget).
    - Fase 3: pulido (push, offline, e2e, `docs/modules/<id>.md`).
-3. Cada fase ≤ ~500 líneas nuevas de código (sin contar tests). Termina con **GATE 2**: pide aprobación del propietario y para.
+3. Fases grandes y con sentido propio: una fase puede juntar backend y frontend y no tiene límite de líneas (decisión del propietario, 28/11/2026). Termina con **GATE 2**: pide aprobación del propietario y para.
 
 ## Traspaso
 

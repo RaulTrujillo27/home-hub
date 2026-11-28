@@ -3,6 +3,7 @@ import { getRouteApi, Link, Navigate, Outlet } from '@tanstack/react-router'
 import { ErrorNotice, Loading } from '../../ui/states'
 import { expectedMessage } from '../auth/errors'
 import { LogoutButton } from '../auth/LogoutButton'
+import { useSession } from '../auth/session'
 import { householdQuery, isGone } from './api'
 
 const route = getRouteApi('/authed/h/$householdId')
@@ -13,6 +14,7 @@ const headerLink =
 export function HouseholdLayout() {
   const { householdId } = route.useParams()
   const q = useQuery(householdQuery(householdId))
+  const isAdmin = useSession()?.platform_role === 'admin'
 
   // Removed from the household (or it no longer exists): back to the selector.
   if (isGone(q.error)) return <Navigate to="/" search={{ switch: true }} replace />
@@ -28,6 +30,11 @@ export function HouseholdLayout() {
           <Link to="/" search={{ switch: true }} className={headerLink} aria-label="Cambiar de casa">
             Cambiar
           </Link>
+          {isAdmin && (
+            <Link to="/admin" className={headerLink} aria-label="Panel de administración">
+              Admin
+            </Link>
+          )}
           <LogoutButton className="px-3" />
         </div>
       </header>

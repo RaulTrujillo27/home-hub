@@ -102,6 +102,8 @@ PocketBase trae OAuth2. Recomendación: **posponer**. Si se activa, solo para **
 | Añadir/quitar miembros, activar módulos, editar datos de la casa, exportar | owner de esa casa o admin de plataforma |
 | Crear/borrar casas, nombrar owner, códigos de creación, enlaces de acceso, desactivar cuentas | solo admin de plataforma |
 
+Panel `/admin` (solo lectura, `internal/core/admin.go`): `GET /api/hub/admin/households` (todas las casas, también las vacías, con sus miembros: nombre, email, rol, apodo) y `GET /api/hub/admin/users` (solo nombre, email, fecha de alta y casas con su rol). Solo admin de plataforma (sin sesión → 401, resto → 403), con `Cache-Control: no-store`; no dan acceso al contenido de las casas.
+
 Ningún cambio de membership ni de `role` pasa por la `updateRule` genérica: van por las rutas `/api/hub/...` anteriores, con la lógica en un servicio Go testeado (`internal/core`). En las colecciones núcleo, `createRule`/`updateRule`/`deleteRule` de `memberships`, `households` y `household_codes` son `null` (solo el backend escribe).
 
 ## 4. Aislamiento entre casas (lo más crítico)
@@ -176,7 +178,7 @@ Requisitos que el código web cumple desde el principio para que Capacitor sea "
 
 ## 11. Plan de construcción
 
-Orden según dependencias (épicas de `BOOTSTRAP.md`). Cada épica se divide en fases de ≤ 500 líneas, una PR por fase.
+Orden según dependencias (épicas de `BOOTSTRAP.md`). Cada épica se divide en fases; una PR puede juntar varias fases relacionadas, sin límite de líneas (decisión del propietario, 28/11/2026).
 
 | Hito | Épicas | Resultado visible | Agentes y modelo |
 |---|---|---|---|

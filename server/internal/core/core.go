@@ -18,5 +18,6 @@ func Register(app core.App) error {
 	registerHouseholdRoutes(app)
 	registerHouseholdCodeRoutes(app)
 	registerAccessLinkRoutes(app)
+	registerAdminRoutes(app)
 	return nil
 }
