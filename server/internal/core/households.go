@@ -17,6 +17,8 @@ import (
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/mailer"
+
+	"github.com/raultrujillo27/home-hub/server/internal/core/activity"
 )
 
 // Household and membership management (ARCHITECTURE §3.3, §3.7). The handlers
@@ -157,7 +159,8 @@ func AddMember(app core.App, household, actor *core.Record, email, name string) 
 			return cerr
 		}
 		membership, user = m, u
-		return nil
+		return activity.Record(tx, household.Id, actor.Id, "", "member_added",
+			activity.Ref{Collection: "users", ID: u.Id}, fmt.Sprintf("Ha añadido a %s a la casa", displayName(u)))
 	})
 	if err != nil {
 		return nil, nil, err
@@ -192,8 +195,34 @@ func RemoveMember(app core.App, household, actor *core.Record, userID string) er
 				return apis.NewBadRequestError(msgSoleOwner, nil)
 			}
 		}
-		return tx.Delete(m)
+		if err := tx.Delete(m); err != nil {
+			return err
+		}
+		summary := "Ha salido de la casa"
+		if userID != actor.Id {
+			u, err := tx.FindRecordById("users", userID)
+			if err != nil {
+				return err
+			}
+			summary = fmt.Sprintf("Ha quitado a %s de la casa", displayName(u))
+		}
+		return activity.Record(tx, household.Id, actor.Id, "", "member_removed",
+			activity.Ref{Collection: "users", ID: userID}, summary)
 	})
+}
+
+// displayName is the account name for activity summaries (never the email).
+func displayName(u *core.Record) string {
+	clean := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, u.GetString("name"))
+	if name := strings.TrimSpace(clean); name != "" {
+		return name
+	}
+	return "un miembro"
 }
 
 // SetMemberRole changes a member's role (owner|member). Platform admins only.
