@@ -58,28 +58,42 @@ func CreateHousehold(app core.App, actor *core.Record, in HouseholdInput) (*core
 	if !IsPlatformAdmin(actor) {
 		return nil, apis.NewForbiddenError("Solo el admin de plataforma puede crear casas", nil)
 	}
-	name, err := cleanText(in.Name, "nombre", 100, true)
+	in, err := in.validate()
 	if err != nil {
 		return nil, err
+	}
+	return saveHousehold(app, in, actor.Id)
+}
+
+// validate returns the cleaned input or a Spanish 400 error.
+func (in HouseholdInput) validate() (HouseholdInput, error) {
+	name, err := cleanText(in.Name, "nombre", 100, true)
+	if err != nil {
+		return in, err
 	}
 	icon, err := cleanText(in.Icon, "icono", 32, false)
 	if err != nil {
-		return nil, err
+		return in, err
 	}
 	tz := strings.TrimSpace(in.Timezone)
 	if _, err := time.LoadLocation(tz); err != nil || tz == "" || tz == "Local" {
-		return nil, apis.NewBadRequestError("La zona horaria no es válida (usa una zona IANA, p. ej. Europe/Madrid)", nil)
+		return in, apis.NewBadRequestError("La zona horaria no es válida (usa una zona IANA, p. ej. Europe/Madrid)", nil)
 	}
 	currency := strings.ToUpper(strings.TrimSpace(in.Currency))
 	if !slices.Contains(currencies, currency) {
-		return nil, apis.NewBadRequestError("La moneda no es válida (usa un código ISO 4217, p. ej. EUR)", nil)
+		return in, apis.NewBadRequestError("La moneda no es válida (usa un código ISO 4217, p. ej. EUR)", nil)
 	}
+	return HouseholdInput{Name: name, Icon: icon, Timezone: tz, Currency: currency}, nil
+}
+
+// saveHousehold saves an already validated household.
+func saveHousehold(app core.App, in HouseholdInput, createdBy string) (*core.Record, error) {
 	c, err := app.FindCachedCollectionByNameOrId("households")
 	if err != nil {
 		return nil, err
 	}
 	h := core.NewRecord(c)
-	h.Load(map[string]any{"name": name, "icon": icon, "timezone": tz, "currency": currency, "created_by": actor.Id})
+	h.Load(map[string]any{"name": in.Name, "icon": in.Icon, "timezone": in.Timezone, "currency": in.Currency, "created_by": createdBy})
 	if err := app.Save(h); err != nil {
 		return nil, err
 	}
@@ -113,26 +127,15 @@ func AuthorizeManage(app core.App, actor *core.Record, householdID string) (*cor
 // transaction. It returns the new membership and the user; the caller sends
 // the welcome email.
 func AddMember(app core.App, household, actor *core.Record, email, name string) (membership, user *core.Record, err error) {
-	email = NormalizeEmail(email)
-	if addr, perr := mail.ParseAddress(email); perr != nil || addr.Address != email {
-		return nil, nil, apis.NewBadRequestError("El email no es válido", nil)
-	}
-	if name, err = cleanText(name, "nombre", 100, true); err != nil {
+	if email, name, err = validateAccount(email, name); err != nil {
 		return nil, nil, err
 	}
 	err = app.RunInTransaction(func(tx core.App) error {
-		u, ferr := tx.FindAuthRecordByEmail("users", email)
+		u, created, ferr := findOrCreateUser(tx, email, name)
 		switch {
-		case errors.Is(ferr, sql.ErrNoRows):
-			if u, ferr = NewUser(tx, email, name); ferr != nil {
-				return ferr
-			}
-			if ferr = tx.Save(u); ferr != nil {
-				return ferr
-			}
 		case ferr != nil:
 			return ferr
-		default:
+		case !created:
 			if _, merr := findMembership(tx, household.Id, u.Id); merr == nil {
 				return apis.NewBadRequestError(msgAlreadyMember, nil)
 			} else if !errors.Is(merr, sql.ErrNoRows) {
@@ -244,6 +247,32 @@ func SendWelcome(app core.App, household, actor, user *core.Record, link string)
 		Subject: fmt.Sprintf("Te han añadido a «%s» en %s", household.GetString("name"), s.AppName),
 		HTML:    body,
 	})
+}
+
+// validateAccount normalizes the email and cleans the name of a new account.
+func validateAccount(email, name string) (string, string, error) {
+	email = NormalizeEmail(email)
+	if addr, err := mail.ParseAddress(email); err != nil || addr.Address != email {
+		return "", "", apis.NewBadRequestError("El email no es válido", nil)
+	}
+	name, err := cleanText(name, "nombre", 100, true)
+	return email, name, err
+}
+
+// findOrCreateUser returns the account with this (validated) email, creating
+// it with name when it does not exist. An existing account is left untouched.
+func findOrCreateUser(tx core.App, email, name string) (*core.Record, bool, error) {
+	u, err := tx.FindAuthRecordByEmail("users", email)
+	if err == nil || !errors.Is(err, sql.ErrNoRows) {
+		return u, false, err
+	}
+	if u, err = NewUser(tx, email, name); err != nil {
+		return nil, false, err
+	}
+	if err = tx.Save(u); err != nil {
+		return nil, false, err
+	}
+	return u, true, nil
 }
 
 func findMembership(app core.App, householdID, userID string) (*core.Record, error) {

@@ -75,13 +75,14 @@ Modelo decidido el 28/11/2026: **sin contraseñas, sin auto-registro.** Las cuen
 - Implementación (`internal/core/households.go`): sin sesión → 401; quien no es admin ni owner de esa casa recibe **el mismo 403** exista o no la casa (no se puede sondear qué casas existen); solo el admin recibe 404 si la casa no existe. La zona horaria se valida con `time.LoadLocation` y la moneda contra una lista cerrada de códigos ISO 4217 (`currencies`). El enlace es `HUB_PUBLIC_URL` (o la URL de la app de PocketBase); si el correo de bienvenida falla, la membership se mantiene y la respuesta lleva `emailSent: false` y un aviso, sin detalles técnicos.
 
 ### 3.4 Camino B — código de creación de casa
-- `POST /api/hub/admin/household-codes` (solo admin) → genera 32 bytes aleatorios (`crypto/rand`) en base64url, guarda **solo el hash**, caducidad (por defecto 14 días), un solo uso. El valor en claro se muestra una vez como enlace `/join/<código>` + QR.
+- `POST /api/hub/admin/household-codes` (solo admin) → genera 32 bytes aleatorios (`crypto/rand`) en base64url, guarda **solo el hash** (sha256), caducidad (por defecto 14 días; `expiresInDays` de 1 a 90), un solo uso. `GET` lista los códigos (estado activo/usado/revocado/caducado, nunca hash ni valor) y `DELETE …/{id}` los revoca (idempotente). El valor en claro se muestra una vez como enlace `<AppLink>/join#<código>` + QR: va en el **fragmento**, que el navegador no envía al servidor (no queda en `_logs`, `Referer` ni backups); el frontend lo lee de `location.hash` y lo manda en el body de `/api/hub/join`.
 - `POST /api/hub/join  { code, email, name, household: { name, icon, timezone, currency } }` (público, con rate limit):
 ```
 1. Normaliza el código → sha256 → busca en household_codes por hash.
 2. Comprueba: no revocado, no caducado, no usado.     (si falla → 400 genérico "Código no válido")
 3. En UNA transacción: user (lo crea si no existe) · household · membership(role=owner) · marca el código usado (used_by, used_at, household).
-4. Responde 200 sin token: la app pasa directamente a pedir el código OTP de ese email.
+4. Responde 200 `{ok:true}` sin token: la app pasa directamente a pedir el código OTP de ese email.
+   (La marca de uso es un UPDATE condicional `used_at = '' AND NOT revoked AND expires_at > now`: de dos canjes simultáneos solo uno gana.)
 ```
 - Mensajes de error genéricos: no se revela si un email existe ni por qué falla un código.
 
@@ -130,12 +131,12 @@ Ningún cambio de membership ni de `role` pasa por la `updateRule` genérica: va
 
 ```
 web/src/
-  core/        auth (login, join/:token, reset), selector de casa, shell/nav, panel, ajustes de casa, perfiles
+  core/        auth (login, join, reset), selector de casa, shell/nav, panel, ajustes de casa, perfiles
   modules/     <id>/module.ts · routes · components · api.ts (queries con householdId en la key) · *.test.tsx
   ui/          Button, Sheet, ListItem, EmptyState, ErrorState, Skeleton, Avatar(color), …
   lib/         pb.ts (cliente único), queryClient, i18n (textos en es, centralizados por módulo)
 ```
-- Rutas públicas: `/login` (email → código), `/join/:code` (camino B), `/access#token` (enlace de emergencia; la web lee el token de `location.hash`). Todo lo demás exige sesión. `/admin` solo para `platform_role = admin`.
+- Rutas públicas: `/login` (email → código), `/join` (camino B, código en `#fragmento`), `/access` (enlace de emergencia, token en `#fragmento`). La web lee el secreto de `location.hash`, lo envía en el body y lo borra con `history.replaceState`. Todo lo demás exige sesión. `/admin` solo para `platform_role = admin`.
 - Toda query lleva `householdId` en su key → cambiar de casa no mezcla cachés.
 - Cada pantalla: carga · vacío · error · datos (· offline donde aplique), diseñada a 375 px.
 
@@ -157,7 +158,7 @@ web/src/
 | Escalón | Qué | Coste | Cuándo |
 |---|---|---|---|
 | 1. **PWA instalable** | Manifest + SW + guía "Añadir a pantalla de inicio" en iOS. Offline y push web | 0 € | Desde E2. Es la app de verdad para todos al principio |
-| 2. **Android con Capacitor** | `mobile/` envuelve `web/dist`. El SDK apunta a `HUB_PUBLIC_URL`. Deep links (App Links) para `https://<host>/join/<token>`. Push por FCM. APK firmado distribuido a mano | 0 € (Play Store: pago único opcional) | E9, cuando la lista de la compra esté estable |
+| 2. **Android con Capacitor** | `mobile/` envuelve `web/dist`. El SDK apunta a `HUB_PUBLIC_URL`. Deep links (App Links) para `https://<host>/join` (código en el fragmento `#`). Push por FCM. APK firmado distribuido a mano | 0 € (Play Store: pago único opcional) | E9, cuando la lista de la compra esté estable |
 | 3. **iOS con Capacitor** | Mismo código. TestFlight/App Store | ~99 $/año Apple Developer | Solo si el propietario decide pagar; si no, en iPhone se usa la PWA |
 
 Requisitos que el código web cumple desde el principio para que Capacitor sea "solo empaquetar":
