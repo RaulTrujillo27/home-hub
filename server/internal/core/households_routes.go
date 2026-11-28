@@ -19,6 +19,8 @@ const welcomeFailed = "No se pudo enviar el correo de bienvenida. Comparte el en
 //	POST   /api/hub/households/{id}/members                 admin or owner
 //	DELETE /api/hub/households/{id}/members/{userId}        admin or owner
 //	PATCH  /api/hub/households/{id}/members/{userId}/role   admin
+//	GET    /api/hub/households/{id}/modules                 members and admin (registered modules + state)
+//	PUT    /api/hub/households/{id}/modules/{moduleId}      admin or owner ({ enabled })
 func registerHouseholdRoutes(app core.App) {
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		g := se.Router.Group("/api/hub/households")
@@ -29,6 +31,8 @@ func registerHouseholdRoutes(app core.App) {
 		g.POST("/{id}/members", addMemberHandler)
 		g.DELETE("/{id}/members/{userId}", removeMemberHandler)
 		g.PATCH("/{id}/members/{userId}/role", setRoleHandler)
+		g.GET("/{id}/modules", listModulesHandler)
+		g.PUT("/{id}/modules/{moduleId}", setModuleHandler)
 		return se.Next()
 	})
 }
@@ -130,4 +134,38 @@ func updateProfileHandler(e *core.RequestEvent) error {
 		return err
 	}
 	return e.JSON(http.StatusOK, m)
+}
+
+func listModulesHandler(e *core.RequestEvent) error {
+	id := e.Request.PathValue("id")
+	if err := AuthorizeRead(e.App, e.Auth, id); err != nil {
+		return err
+	}
+	return modulesResponse(e, id)
+}
+
+func setModuleHandler(e *core.RequestEvent) error {
+	household, err := AuthorizeManage(e.App, e.Auth, e.Request.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := e.BindBody(&in); err != nil || in.Enabled == nil {
+		return apis.NewBadRequestError("La petición no es válida: indica enabled (true o false)", nil)
+	}
+	if err := SetHouseholdModule(e.App, household, e.Auth, e.Request.PathValue("moduleId"), *in.Enabled); err != nil {
+		return err
+	}
+	return modulesResponse(e, household.Id)
+}
+
+// modulesResponse answers { "items": [HouseholdModule...] }.
+func modulesResponse(e *core.RequestEvent, householdID string) error {
+	items, err := ListHouseholdModules(e.App, householdID)
+	if err != nil {
+		return err
+	}
+	return e.JSON(http.StatusOK, map[string]any{"items": items})
 }

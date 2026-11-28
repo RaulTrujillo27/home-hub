@@ -4,6 +4,7 @@ package coretest
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -40,6 +41,9 @@ const (
 type World struct {
 	dir    string
 	tokens map[string]string
+	// Register (optional) runs on every app returned by App, after the core:
+	// e.g. modules.RegisterAll with the modules under test.
+	Register func(app core.App) error
 }
 
 // NewWorld seeds users, houses and memberships, then runs setup (optional).
@@ -104,6 +108,11 @@ func (w *World) App(t testing.TB) *tests.TestApp {
 	if err := hubcore.Register(app); err != nil {
 		t.Fatal(err)
 	}
+	if w.Register != nil {
+		if err := w.Register(app); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return app
 }
 
@@ -145,13 +154,21 @@ func Body(t testing.TB, data map[string]any) *strings.Reader {
 }
 
 // Case describes a module collection to check. The collection must have a
-// required `household` relation and use rules.Member("household").
+// required `household` relation and read rules that include
+// rules.Member("household") (or rules.ModuleMember with the module enabled in
+// every house by Setup).
 type Case struct {
 	Collection string
-	// Fields are the extra fields needed for a valid record.
+	// Fields are the extra fields needed for a valid record. The record of
+	// house A is created, updated and deleted by Alice (its owner).
 	Fields map[string]any
 	// Setup runs once on the seed app (e.g. to create a test-only collection).
 	Setup func(app core.App) error
+	// Register (optional) runs on every scenario app (module hooks/routes).
+	Register func(app core.App) error
+	// ReadOnly: create/update/delete rules are null (backend only), so every
+	// client write, members included, must get 403 and change nothing.
+	ReadOnly bool
 }
 
 // AssertIsolation runs the isolation matrix: a member of B (and the trap user,
@@ -177,7 +194,14 @@ func AssertIsolation(t *testing.T, c Case) {
 		Save(t, app, c.Collection, RecordB, with(HouseB))
 		return nil
 	})
+	w.Register = c.Register
 	base := "/api/collections/" + c.Collection + "/records"
+	// Denied writes: 400 (create) / 404 (update, delete) when a rule rejects
+	// the request; 403 for everyone when the rule is null (ReadOnly).
+	denyCreate, denyWrite := 400, 404
+	if c.ReadOnly {
+		denyCreate, denyWrite = 403, 403
+	}
 	householdIs := func(id, house string) func(testing.TB, *tests.TestApp, *http.Response) {
 		return func(t testing.TB, app *tests.TestApp, _ *http.Response) {
 			r, err := app.FindRecordById(c.Collection, id)
@@ -204,27 +228,57 @@ func AssertIsolation(t *testing.T, c Case) {
 	scenarios := []tests.ApiScenario{
 		{Name: "other house: list hides A", Method: http.MethodGet, URL: base, Headers: w.Auth(Bob), ExpectedStatus: 200, ExpectedContent: []string{idB}, NotExpectedContent: []string{idA}},
 		{Name: "other house: view A", Method: http.MethodGet, URL: base + "/" + RecordA, Headers: w.Auth(Bob), ExpectedStatus: 404, ExpectedContent: []string{`"data":{}`}},
-		{Name: "other house: create in A", Method: http.MethodPost, URL: base, Body: Body(t, with(HouseA)), Headers: w.Auth(Bob), ExpectedStatus: 400, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: count(2)},
-		{Name: "other house: update A", Method: http.MethodPatch, URL: base + "/" + RecordA, Body: Body(t, with(HouseB)), Headers: w.Auth(Bob), ExpectedStatus: 404, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: householdIs(RecordA, HouseA)},
-		{Name: "other house: delete A", Method: http.MethodDelete, URL: base + "/" + RecordA, Headers: w.Auth(Bob), ExpectedStatus: 404, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: count(2)},
-		{Name: "other house: move B to A", Method: http.MethodPatch, URL: base + "/" + RecordB, Body: Body(t, map[string]any{"household": HouseA}), Headers: w.Auth(Bob), ExpectedStatus: 404, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: householdIs(RecordB, HouseB)},
-		{Name: "other house: move B to [B,A]", Method: http.MethodPatch, URL: base + "/" + RecordB, Body: Body(t, map[string]any{"household": []string{HouseB, HouseA}}), Headers: w.Auth(Bob), ExpectedStatus: 404, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: householdIs(RecordB, HouseB)},
+		{Name: "other house: create in A", Method: http.MethodPost, URL: base, Body: Body(t, with(HouseA)), Headers: w.Auth(Bob), ExpectedStatus: denyCreate, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: count(2)},
+		{Name: "other house: update A", Method: http.MethodPatch, URL: base + "/" + RecordA, Body: Body(t, with(HouseB)), Headers: w.Auth(Bob), ExpectedStatus: denyWrite, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: householdIs(RecordA, HouseA)},
+		{Name: "other house: delete A", Method: http.MethodDelete, URL: base + "/" + RecordA, Headers: w.Auth(Bob), ExpectedStatus: denyWrite, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: count(2)},
+		{Name: "other house: move B to A", Method: http.MethodPatch, URL: base + "/" + RecordB, Body: Body(t, map[string]any{"household": HouseA}), Headers: w.Auth(Bob), ExpectedStatus: denyWrite, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: householdIs(RecordB, HouseB)},
+		{Name: "other house: move B to [B,A]", Method: http.MethodPatch, URL: base + "/" + RecordB, Body: Body(t, map[string]any{"household": []string{HouseB, HouseA}}), Headers: w.Auth(Bob), ExpectedStatus: denyWrite, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: householdIs(RecordB, HouseB)},
 		{Name: "trap A+C: list hides B", Method: http.MethodGet, URL: base, Headers: w.Auth(Carol), ExpectedStatus: 200, ExpectedContent: []string{idA}, NotExpectedContent: []string{idB}},
 		{Name: "trap A+C: view B", Method: http.MethodGet, URL: base + "/" + RecordB, Headers: w.Auth(Carol), ExpectedStatus: 404, ExpectedContent: []string{`"data":{}`}},
-		{Name: "trap A+C: create in B", Method: http.MethodPost, URL: base, Body: Body(t, with(HouseB)), Headers: w.Auth(Carol), ExpectedStatus: 400, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: count(2)},
-		{Name: "trap A+C: update B", Method: http.MethodPatch, URL: base + "/" + RecordB, Body: Body(t, with(HouseB)), Headers: w.Auth(Carol), ExpectedStatus: 404, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: householdIs(RecordB, HouseB)},
-		{Name: "trap A+C: delete B", Method: http.MethodDelete, URL: base + "/" + RecordB, Headers: w.Auth(Carol), ExpectedStatus: 404, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: count(2)},
-		{Name: "trap A+C: move A to B", Method: http.MethodPatch, URL: base + "/" + RecordA, Body: Body(t, map[string]any{"household": HouseB}), Headers: w.Auth(Carol), ExpectedStatus: 404, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: householdIs(RecordA, HouseA)},
+		{Name: "trap A+C: create in B", Method: http.MethodPost, URL: base, Body: Body(t, with(HouseB)), Headers: w.Auth(Carol), ExpectedStatus: denyCreate, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: count(2)},
+		{Name: "trap A+C: update B", Method: http.MethodPatch, URL: base + "/" + RecordB, Body: Body(t, with(HouseB)), Headers: w.Auth(Carol), ExpectedStatus: denyWrite, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: householdIs(RecordB, HouseB)},
+		{Name: "trap A+C: delete B", Method: http.MethodDelete, URL: base + "/" + RecordB, Headers: w.Auth(Carol), ExpectedStatus: denyWrite, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: count(2)},
+		{Name: "trap A+C: move A to B", Method: http.MethodPatch, URL: base + "/" + RecordA, Body: Body(t, map[string]any{"household": HouseB}), Headers: w.Auth(Carol), ExpectedStatus: denyWrite, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: householdIs(RecordA, HouseA)},
 		{Name: "admin without membership: list", Method: http.MethodGet, URL: base, Headers: w.Auth(Admin), ExpectedStatus: 200, ExpectedContent: []string{`"totalItems":0`}},
 		{Name: "admin without membership: view A", Method: http.MethodGet, URL: base + "/" + RecordA, Headers: w.Auth(Admin), ExpectedStatus: 404, ExpectedContent: []string{`"data":{}`}},
 		{Name: "anonymous: list", Method: http.MethodGet, URL: base, ExpectedStatus: 200, ExpectedContent: []string{`"totalItems":0`}},
 		{Name: "member: view A", Method: http.MethodGet, URL: base + "/" + RecordA, Headers: w.Auth(Alice), ExpectedStatus: 200, ExpectedContent: []string{idA}},
-		{Name: "member: create in A", Method: http.MethodPost, URL: base, Body: Body(t, with(HouseA)), Headers: w.Auth(Alice), ExpectedStatus: 200, ExpectedContent: []string{`"household":"` + HouseA + `"`}, AfterTestFunc: count(3)},
-		{Name: "member: update A", Method: http.MethodPatch, URL: base + "/" + RecordA, Body: Body(t, with(HouseA)), Headers: w.Auth(Alice), ExpectedStatus: 200, ExpectedContent: []string{idA}},
-		{Name: "member: delete A", Method: http.MethodDelete, URL: base + "/" + RecordA, Headers: w.Auth(Alice), ExpectedStatus: 204, AfterTestFunc: count(1)},
+	}
+	if c.ReadOnly {
+		scenarios = append(scenarios,
+			tests.ApiScenario{Name: "member: create in A (read-only)", Method: http.MethodPost, URL: base, Body: Body(t, with(HouseA)), Headers: w.Auth(Alice), ExpectedStatus: 403, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: count(2)},
+			tests.ApiScenario{Name: "member: update A (read-only)", Method: http.MethodPatch, URL: base + "/" + RecordA, Body: Body(t, with(HouseA)), Headers: w.Auth(Alice), ExpectedStatus: 403, ExpectedContent: []string{`"data":{}`}},
+			tests.ApiScenario{Name: "member: delete A (read-only)", Method: http.MethodDelete, URL: base + "/" + RecordA, Headers: w.Auth(Alice), ExpectedStatus: 403, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: count(2)},
+		)
+	} else {
+		scenarios = append(scenarios,
+			tests.ApiScenario{Name: "member: create in A", Method: http.MethodPost, URL: base, Body: Body(t, with(HouseA)), Headers: w.Auth(Alice), ExpectedStatus: 200, ExpectedContent: []string{`"household":"` + HouseA + `"`}, AfterTestFunc: count(3)},
+			tests.ApiScenario{Name: "member: update A", Method: http.MethodPatch, URL: base + "/" + RecordA, Body: Body(t, with(HouseA)), Headers: w.Auth(Alice), ExpectedStatus: 200, ExpectedContent: []string{idA}},
+			tests.ApiScenario{Name: "member: delete A", Method: http.MethodDelete, URL: base + "/" + RecordA, Headers: w.Auth(Alice), ExpectedStatus: 204, AfterTestFunc: count(1)},
+		)
 	}
 	for _, s := range scenarios {
 		s.TestAppFactory = w.App
+		s.Test(t)
+	}
+}
+
+// Run runs the scenarios with factory (unless one sets its own). A scenario
+// without ExpectedContent asserts `"status":<code>` for errors and `"id":"`
+// for successes (204 has no body).
+func Run(t *testing.T, factory func(testing.TB) *tests.TestApp, scenarios []tests.ApiScenario) {
+	t.Helper()
+	for _, s := range scenarios {
+		if s.TestAppFactory == nil {
+			s.TestAppFactory = factory
+		}
+		if len(s.ExpectedContent) == 0 && s.ExpectedStatus != http.StatusNoContent {
+			if s.ExpectedStatus >= 400 {
+				s.ExpectedContent = []string{fmt.Sprintf(`"status":%d`, s.ExpectedStatus)}
+			} else {
+				s.ExpectedContent = []string{`"id":"`}
+			}
+		}
 		s.Test(t)
 	}
 }

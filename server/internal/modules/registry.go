@@ -7,13 +7,17 @@ import (
 	"regexp"
 
 	"github.com/pocketbase/pocketbase/core"
+
+	hubcore "github.com/raultrujillo27/home-hub/server/internal/core"
 )
 
 // Module is implemented by every package under internal/modules/<id>.
 type Module interface {
 	ID() string
 	Dependencies() []string
-	// Register adds migrations, routes under /api/m/<id>/ and hooks.
+	// Register binds hooks and, from OnServe, routes via Routes(se, id)
+	// (/api/m/<id>/households/{householdId}/...). Migrations are registered
+	// in the package init(), like the core ones.
 	Register(app core.App) error
 }
 
@@ -78,6 +82,12 @@ func RegisterAll(app core.App, mods []Module) error {
 	if err != nil {
 		return err
 	}
+	// The core lists and toggles only the modules of this binary.
+	catalog := make([]hubcore.ModuleInfo, len(ordered))
+	for i, m := range ordered {
+		catalog[i] = m
+	}
+	hubcore.SetModuleCatalog(app, catalog)
 	for _, m := range ordered {
 		if err := m.Register(app); err != nil {
 			return fmt.Errorf("modules: register %q: %w", m.ID(), err)

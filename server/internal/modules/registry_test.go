@@ -48,6 +48,36 @@ func TestValidateErrors(t *testing.T) {
 	}
 }
 
+// The startup error must name the modules involved.
+func TestValidateErrorMessages(t *testing.T) {
+	cases := map[string]struct {
+		mods []Module
+		want []string
+	}{
+		"unregistered": {[]Module{fake{"meals", []string{"shopping"}}}, []string{`"meals"`, `"shopping"`, "unregistered"}},
+		"cycle":        {[]Module{fake{"a1", []string{"b1"}}, fake{"b1", []string{"c1"}}, fake{"c1", []string{"a1"}}}, []string{"cycle", "a1", "b1", "c1"}},
+		"self cycle":   {[]Module{fake{"a1", []string{"a1"}}}, []string{"cycle", "a1"}},
+	}
+	for name, c := range cases {
+		_, err := Validate(c.mods)
+		if err == nil {
+			t.Errorf("%s: expected error", name)
+			continue
+		}
+		for _, w := range c.want {
+			if !strings.Contains(err.Error(), w) {
+				t.Errorf("%s: error %q should mention %q", name, err, w)
+			}
+		}
+	}
+}
+
+func TestRegisterAllFailsOnInvalidSet(t *testing.T) {
+	if err := RegisterAll(nil, []Module{fake{"meals", []string{"shopping"}}}); err == nil {
+		t.Fatal("RegisterAll must fail before touching the app")
+	}
+}
+
 func TestValidateEmpty(t *testing.T) {
 	got, err := Validate(nil)
 	if err != nil || len(got) != 0 {

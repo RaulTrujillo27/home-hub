@@ -31,3 +31,26 @@ func membership(alias, household, role string) string {
 	}
 	return rule
 }
+
+// ModuleMember is Member plus "module moduleID is enabled in that household"
+// (a row of household_modules with enabled = true), also for the target
+// household of a move. Use it for all five rules of a module collection: when
+// the module is disabled its data stays in the database but nobody can read
+// or change it through the API (decision D3 in #4).
+func ModuleMember(field, moduleID string) string {
+	return fmt.Sprintf(`%s && %s && (@request.body.%s:isset = false || %s)`,
+		Member(field), moduleEnabled("hub_hm", field, moduleID), field, moduleEnabled("hub_hmb", "@request.body."+field, moduleID))
+}
+
+// OwnerOf is a rule fragment, to combine with Member or ModuleMember: the
+// caller is owner of the household in field.
+func OwnerOf(field string) string {
+	return membership("hub_mo", field, "owner")
+}
+
+// moduleEnabled uses one alias so household, module_id and enabled are all
+// checked against the SAME household_modules row.
+func moduleEnabled(alias, household, moduleID string) string {
+	return fmt.Sprintf(`@collection.household_modules:%[1]s.household ?= %[2]s && @collection.household_modules:%[1]s.module_id ?= %[3]q && @collection.household_modules:%[1]s.enabled ?= true`,
+		alias, household, moduleID)
+}
