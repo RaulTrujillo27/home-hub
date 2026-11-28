@@ -1,13 +1,14 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getRouteApi, Link } from '@tanstack/react-router'
-import { Button, Field, Select } from '../../ui/form'
+import { Button, Field } from '../../ui/form'
 import { ErrorNotice, Loading } from '../../ui/states'
 import { expectedMessage, isUnexpected } from '../auth/errors'
 import { useSession } from '../auth/session'
 import { formatBirthday, householdQuery, keys, memberName, membersQuery, updateHousehold } from './api'
 import type { Household, HouseholdData, Membership } from './api'
 import { AddMemberForm, RemoveMember } from './MembersAdmin'
+import { TimeZoneField } from './TimeZoneField'
 
 const route = getRouteApi('/authed/h/$householdId/')
 const linkCls = 'flex min-h-11 items-center rounded-xl px-3 font-semibold text-brand-700 outline-none focus-visible:ring-2 focus-visible:ring-brand-600'
@@ -90,8 +91,6 @@ function MemberCard({ member: m, self, canManage }: { member: Membership; self: 
   )
 }
 
-const timeZones = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : []
-
 function HouseholdForm({ household, onDone }: { household: Household; onDone: () => void }) {
   const qc = useQueryClient()
   const { name, icon, timezone, currency } = household
@@ -106,7 +105,6 @@ function HouseholdForm({ household, onDone }: { household: Household; onDone: ()
     throwOnError: (e) => isUnexpected(e, { hub: true }),
   })
   const set = (field: keyof HouseholdData) => (e: { target: { value: string } }) => setData({ ...data, [field]: e.target.value })
-  const zones = timeZones.includes(data.timezone) ? timeZones : [data.timezone, ...timeZones]
 
   function submit(e: FormEvent) {
     e.preventDefault()
@@ -117,13 +115,7 @@ function HouseholdForm({ household, onDone }: { household: Household; onDone: ()
     <form onSubmit={submit} noValidate className="flex flex-col gap-4">
       <Field label="Nombre de la casa" value={data.name} onChange={set('name')} maxLength={100} required />
       <Field label="Icono" hint="Un emoji, por ejemplo 🏠" value={data.icon} onChange={set('icon')} maxLength={32} />
-      {timeZones.length > 0 ? (
-        <Select label="Zona horaria" value={data.timezone} onChange={set('timezone')}>
-          {zones.map((z) => <option key={z}>{z}</option>)}
-        </Select>
-      ) : (
-        <Field label="Zona horaria" hint="Por ejemplo, Europe/Madrid" value={data.timezone} onChange={set('timezone')} />
-      )}
+      <TimeZoneField value={data.timezone} onChange={set('timezone')} />
       <Field
         label="Moneda"
         hint="Código de 3 letras, por ejemplo EUR"

@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-router'
 import { pb } from '../lib/pb'
 import { ErrorBoundary } from '../ui/ErrorBoundary'
+import { AdminPage } from './admin/AdminPage'
 import { AccessPage } from './auth/AccessPage'
 import { JoinPage } from './auth/JoinPage'
 import { LoginPage } from './auth/LoginPage'
@@ -58,6 +59,16 @@ const indexRoute = createRoute({
   component: SelectorPage,
 })
 
+// Platform admin only; the server enforces it, the UI just keeps others out.
+const adminRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/admin',
+  beforeLoad: () => {
+    if (pb.authStore.record?.platform_role !== 'admin') throw redirect({ to: '/', replace: true })
+  },
+  component: AdminPage,
+})
+
 const householdRoute = createRoute({ getParentRoute: () => authedRoute, path: '/h/$householdId', component: HouseholdLayout })
 const householdIndexRoute = createRoute({ getParentRoute: () => householdRoute, path: '/', component: HouseholdPage })
 const profileRoute = createRoute({ getParentRoute: () => householdRoute, path: '/profile', component: ProfilePage })
@@ -66,7 +77,7 @@ const routeTree = rootRoute.addChildren([
   loginRoute,
   joinRoute,
   accessRoute,
-  authedRoute.addChildren([indexRoute, householdRoute.addChildren([householdIndexRoute, profileRoute])]),
+  authedRoute.addChildren([indexRoute, adminRoute, householdRoute.addChildren([householdIndexRoute, profileRoute])]),
 ])
 
 export function createAppRouter(history?: RouterHistory) {

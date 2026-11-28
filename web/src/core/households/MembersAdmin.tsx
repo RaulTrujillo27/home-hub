@@ -9,9 +9,10 @@ const hubErrors = { throwOnError: (e: Error) => isUnexpected(e, { hub: true }) }
 const errorCls = 'text-sm font-medium text-red-700'
 
 /** Owner/platform admin: adds a member by email; the server creates the account if needed. */
-export function AddMemberForm({ householdId }: { householdId: string }) {
+export function AddMemberForm({ householdId, onAdded }: { householdId: string; onAdded?: () => void }) {
   const qc = useQueryClient()
   const errorId = useId()
+  const titleId = useId()
   const [email, setEmail] = useState('')
   const [name, setName] = useState('')
   const add = useMutation({
@@ -20,6 +21,7 @@ export function AddMemberForm({ householdId }: { householdId: string }) {
       setEmail('')
       setName('')
       void qc.invalidateQueries({ queryKey: keys.members(householdId) })
+      onAdded?.()
     },
     ...hubErrors,
   })
@@ -32,8 +34,8 @@ export function AddMemberForm({ householdId }: { householdId: string }) {
   }
 
   return (
-    <form onSubmit={submit} noValidate aria-labelledby="add-member" className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-4">
-      <h3 id="add-member" className="font-semibold">Añadir a alguien</h3>
+    <form onSubmit={submit} noValidate aria-labelledby={titleId} className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-4">
+      <h3 id={titleId} className="font-semibold">Añadir a alguien</h3>
       <Field label="Email" type="email" inputMode="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} required aria-describedby={describedBy} />
       <Field label="Nombre" autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required aria-describedby={describedBy} />
       {error && <p id={errorId} role="alert" className={errorCls}>{error}</p>}

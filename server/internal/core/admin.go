@@ -12,7 +12,8 @@ import (
 // Read-only lists for the admin panel (ARCHITECTURE §3.7). Collection rules
 // only show the households you are a member of; these routes give the platform
 // admin the overview (who is in which household) without household content.
-// Users expose only name, email, sign-up date and households.
+// Users expose only name, email, sign-up date and households; household
+// members add role and nickname (how the household calls them).
 
 const msgAdminOnlyLists = "Solo el admin de plataforma puede ver todas las casas y usuarios"
 
