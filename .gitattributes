@@ -1,0 +1,14 @@
+# Line endings: LF in the repo and in every working copy (also on Windows),
+# so gofmt and the linters behave the same locally and in CI (#24).
+* text=auto eol=lf
+
+# Windows-only scripts keep CRLF.
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# Binary assets.
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary
