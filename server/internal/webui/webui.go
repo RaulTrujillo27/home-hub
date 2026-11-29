@@ -5,8 +5,44 @@ package webui
 import (
 	"embed"
 	"io/fs"
+	"path"
+	"strings"
 	"testing/fstest"
+
+	"github.com/pocketbase/pocketbase/apis"
+	"github.com/pocketbase/pocketbase/core"
 )
+
+// Cache-Control values. Vite writes content-hashed files to assets/, so they
+// never change; everything else (index.html, sw.js, manifest.webmanifest, the
+// SPA fallback, icons) must be revalidated so a new version is noticed soon.
+const (
+	cacheNoCache   = "no-cache"
+	cacheImmutable = "public, max-age=31536000, immutable"
+)
+
+// Handler serves fsys as the SPA (falling back to index.html for client
+// routes) with the Cache-Control above. Bind it to GET /{path...}.
+func Handler(fsys fs.FS) func(*core.RequestEvent) error {
+	static := apis.Static(fsys, true)
+	return func(e *core.RequestEvent) error {
+		e.Response.Header().Set("Cache-Control", cacheControl(fsys, e.Request.PathValue(apis.StaticWildcardParam)))
+		return static(e)
+	}
+}
+
+// cacheControl is long-lived only for an existing file under assets/: a
+// missing one is answered with index.html, which must not be cached.
+func cacheControl(fsys fs.FS, name string) string {
+	name = path.Clean(strings.TrimPrefix(name, "/"))
+	if !strings.HasPrefix(name, "assets/") {
+		return cacheNoCache
+	}
+	if fi, err := fs.Stat(fsys, name); err != nil || fi.IsDir() {
+		return cacheNoCache
+	}
+	return cacheImmutable
+}
 
 //go:embed all:dist
 var embedded embed.FS

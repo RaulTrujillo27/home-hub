@@ -29,7 +29,7 @@ const (
 	msgNotAllowed    = "No tienes permiso para gestionar esta casa"
 	msgNotMember     = "Esa persona no es miembro de esta casa"
 	msgAlreadyMember = "Ya es miembro de esta casa"
-	msgSoleOwner     = "Eres el único propietario de esta casa: pide al admin que nombre a otro antes de salir"
+	msgSoleOwner     = "Eres el único propietario de la casa: nombra a otro propietario antes de salir"
 )
 
 // currencies is the closed list of accepted ISO 4217 codes: the euro, the
@@ -124,6 +124,24 @@ func AuthorizeManage(app core.App, actor *core.Record, householdID string) (*cor
 	return app.FindRecordById("households", householdID)
 }
 
+// AuthorizeRemoveMember checks that actor may remove userID from
+// householdID: whoever may manage it (AuthorizeManage), or any member of the
+// household removing themselves (leaving it). Non-members get the same 403
+// whether the household exists or not.
+func AuthorizeRemoveMember(app core.App, actor *core.Record, householdID, userID string) (*core.Record, error) {
+	if userID != actor.Id || IsPlatformAdmin(actor) {
+		return AuthorizeManage(app, actor, householdID)
+	}
+	_, err := findMembership(app, householdID, actor.Id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, apis.NewForbiddenError(msgNotAllowed, nil)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return app.FindRecordById("households", householdID)
+}
+
 // AddMember adds the account with this email to the household as a member,
 // creating the account if needed. Account and membership are saved in a single
 // transaction. It returns the new membership and the user; the caller sends
@@ -168,10 +186,10 @@ func AddMember(app core.App, household, actor *core.Record, email, name string) 
 	return membership, user, nil
 }
 
-// RemoveMember deletes a membership (never the account). An owner cannot
-// remove another owner, nor themselves when they are the household's only
-// owner; a platform admin
-// may leave a household without owner (it is then managed by the admin).
+// RemoveMember deletes a membership (never the account); authorize the actor
+// first with AuthorizeRemoveMember. An owner cannot remove another owner, and
+// the sole owner cannot leave; a platform admin may leave a household without
+// owner (it is then managed by the admin).
 func RemoveMember(app core.App, household, actor *core.Record, userID string) error {
 	return app.RunInTransaction(func(tx core.App) error {
 		m, err := findMembership(tx, household.Id, userID)

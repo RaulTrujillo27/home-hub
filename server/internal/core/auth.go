@@ -166,6 +166,12 @@ func registerAuthHooks(app core.App) {
 				return err
 			},
 		})
+		// After the session is loaded and PocketBase's per-IP limits.
+		se.Router.Bind(&hook.Handler[*core.RequestEvent]{
+			Id:       "hubUserRateLimit",
+			Priority: apis.DefaultRateLimitMiddlewarePriority + 1,
+			Func:     limitHubPerUser,
+		})
 		se.Router.BindFunc(guardOTPAttempts)
 		return se.Next()
 	})

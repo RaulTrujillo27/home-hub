@@ -520,3 +520,35 @@ func TestHouseholdCodeNeverLogged(t *testing.T) {
 		},
 	})
 }
+
+// TestJoinRecordsHouseholdCreated covers #54: redeeming a code leaves a core
+// "Ha creado la casa" event in the new household, by its new owner.
+func TestJoinRecordsHouseholdCreated(t *testing.T) {
+	w := newCodesWorld(t)
+	run(t, w, []tests.ApiScenario{
+		{Name: "invalid code records nothing", Method: http.MethodPost, URL: joinURL, Body: joinBody(t, plainCodes[codeUsed], "nueva@example.test", "Nueva"), ExpectedStatus: 400,
+			ExpectedContent: []string{invalidCode}, AfterTestFunc: countIs("activity", 0)},
+		{Name: "join records household_created", Method: http.MethodPost, URL: joinURL, Body: joinBody(t, plainCodes[codeActive], "nueva@example.test", "Nueva"), ExpectedStatus: 200,
+			ExpectedContent: []string{`"ok":true`},
+			AfterTestFunc: func(t testing.TB, app *tests.TestApp, _ *http.Response) {
+				u, err := app.FindAuthRecordByEmail("users", "nueva@example.test")
+				if err != nil {
+					t.Fatal(err)
+				}
+				house := codeRecord(t, app, codeActive).GetString("household")
+				rows, err := app.FindAllRecords("activity")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(rows) != 1 {
+					t.Fatalf("activity events = %d, want 1", len(rows))
+				}
+				r := rows[0]
+				if house == "" || r.GetString("household") != house || r.GetString("actor") != u.Id || r.GetString("module_id") != "" ||
+					r.GetString("action") != "household_created" || r.GetString("ref_collection") != "households" ||
+					r.GetString("ref_id") != house || r.GetString("summary") != "Ha creado la casa" {
+					t.Fatalf("unexpected event %v", r.FieldsData())
+				}
+			}},
+	})
+}

@@ -246,15 +246,31 @@ func TestAuthConfig(t *testing.T) {
 	if !rl.Enabled {
 		t.Fatal("rate limits must be enabled")
 	}
-	for _, label := range []string{"users:requestOTP", "users:authWithOTP", "/api/hub/"} {
-		labels := []string{label}
-		if strings.HasPrefix(label, "/") {
-			labels = []string{"POST /api/hub/join", "/api/hub/join"}
-		}
-		rule, ok := rl.FindRateLimitRule(labels)
+	for _, label := range []string{"users:requestOTP", "users:authWithOTP"} {
+		rule, ok := rl.FindRateLimitRule([]string{label})
 		if !ok || rule.Label != label {
 			t.Errorf("%s: matched %+v (%v)", label, rule, ok)
 		}
+	}
+	// #60: anonymous hub routes are per IP for everyone; the rest of
+	// /api/hub/ is per IP only for guests (signed-in users: per user).
+	guest, signedIn := []string{"", "@guest"}, []string{"", "@auth"}
+	for _, c := range []struct {
+		path, label, audience string
+		as                    []string
+	}{
+		{"/api/hub/join", "/api/hub/join", "", guest},
+		{"/api/hub/join", "/api/hub/join", "", signedIn},
+		{"/api/hub/access", "/api/hub/access", "", signedIn},
+		{"/api/hub/households/x/modules", "/api/hub/", "@guest", guest},
+	} {
+		rule, ok := rl.FindRateLimitRule([]string{"POST " + c.path, c.path}, c.as...)
+		if !ok || rule.Label != c.label || rule.Audience != c.audience || rule.MaxRequests != 30 || rule.Duration != 60 {
+			t.Errorf("%s as %v: matched %+v (%v)", c.path, c.as, rule, ok)
+		}
+	}
+	if rule, ok := rl.FindRateLimitRule([]string{"GET /api/hub/households/x/modules", "/api/hub/households/x/modules"}, signedIn...); ok && rule.Label == "/api/hub/" {
+		t.Errorf("signed-in hub routes must not use the per-IP /api/hub/ rule: %+v", rule)
 	}
 }
 

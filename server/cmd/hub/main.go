@@ -7,7 +7,6 @@ import (
 	"os"
 
 	"github.com/pocketbase/pocketbase"
-	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 
 	hubcore "github.com/raultrujillo27/home-hub/server/internal/core"
@@ -38,8 +37,9 @@ func main() {
 	}
 
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
-		// SPA: serve the embedded web, falling back to index.html for client routes.
-		se.Router.GET("/{path...}", apis.Static(webui.FS(), true))
+		// SPA: serve the embedded web, falling back to index.html for client
+		// routes, with no-cache except for the hashed assets.
+		se.Router.GET("/{path...}", webui.Handler(webui.FS()))
 		return se.Next()
 	})
 

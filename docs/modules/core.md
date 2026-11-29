@@ -5,6 +5,7 @@ El núcleo no es un módulo enchufable: siempre está activo y da identidad, cas
 ## Qué incluye
 
 - **Login sin contraseña**: email + código de 6 dígitos por correo (OTP de PocketBase), con topes por usuario además del rate limit por IP ([§3.1](../ARCHITECTURE.md#31-cuentas-y-sesión)).
+- **Límite de peticiones de `/api/hub/*`**: 30 por minuto. Con sesión, el límite es **por persona** (una familia en la misma wifi no lo comparte); las rutas anónimas (`/api/hub/join`, `/api/hub/access`, y cualquier petición sin sesión) siguen limitadas **por IP**, también si se llaman con sesión. El código OTP mantiene sus propios límites por IP.
 - **Camino A**: el admin de plataforma (o el owner) añade miembros por email; reciben un correo de bienvenida ([§3.3](../ARCHITECTURE.md#33-camino-a--el-admin-u-owner-añade-miembros-por-email)).
 - **Camino B**: el admin genera un código de un solo uso (`/join#<código>`) con el que alguien crea su propia casa y queda como owner ([§3.4](../ARCHITECTURE.md#34-camino-b--código-de-creación-de-casa)).
 - **Enlace de acceso de emergencia** para cuando el correo no llega ([§3.5](../ARCHITECTURE.md#35-enlace-de-acceso-de-emergencia-si-el-correo-no-llega)); ver más abajo cómo usarlo.
@@ -88,5 +89,5 @@ La web se instala como una app en el móvil, sin tienda.
 
 - **Android (Chrome):** abre la dirección del Hub y pulsa el botón **Instalar** o el menú ⋮ → **Instalar aplicación**.
 - **iPhone (Safari):** abre la dirección en Safari, pulsa **Compartir** → **Añadir a pantalla de inicio**.
-- **Actualizaciones:** cuando hay una versión nueva, la app muestra «Hay una versión nueva»; pulsa **Actualizar**.
+- **Actualizaciones:** cuando hay una versión nueva, la app muestra «Hay una versión nueva»; pulsa **Actualizar**. Para que el móvil la detecte pronto, el servidor envía `sw.js`, `index.html`, `manifest.webmanifest` y el resto de ficheros sin hash (también la navegación que cae en `index.html`) con `Cache-Control: no-cache`; solo los ficheros con hash de `assets/` llevan caché larga (`max-age=31536000, immutable`).
 - **Sin conexión:** la app se abre (el armazón de pantallas queda en caché), pero los datos necesitan conexión.

@@ -70,7 +70,7 @@ Modelo decidido el 28/11/2026: **sin contraseñas, sin auto-registro.** Las cuen
 3. Envía el email de bienvenida con el enlace de la app. Responde también el enlace para poder copiarlo.
 ```
 - Si ya es miembro → 400 "Ya es miembro de esta casa". Añadir a alguien que ya tiene cuenta no revela nada que el que añade no sepa (él ya conoce el email).
-- `DELETE /api/hub/households/{id}/members/{userId}`: admin de plataforma u owner; un owner no puede quitarse a sí mismo si es el único owner. Un owner no puede quitar a otro owner (403): gestionar owners es solo del admin. Quitar a alguien de su última casa no borra su cuenta (la desactiva el admin si quiere).
+- `DELETE /api/hub/households/{id}/members/{userId}`: admin de plataforma u owner; además, cualquier miembro puede quitarse a sí mismo (salir de la casa), salvo el único owner (400). Un owner no puede quitar a otro owner (403): gestionar owners es solo del admin. Quitar a alguien de su última casa no borra su cuenta (la desactiva el admin si quiere).
 - `PATCH .../members/{userId}/role`: solo admin de plataforma (nombrar o quitar owner).
 - Implementación (`internal/core/households.go`): sin sesión → 401; quien no es admin ni owner de esa casa recibe **el mismo 403** exista o no la casa (no se puede sondear qué casas existen); solo el admin recibe 404 si la casa no existe. La zona horaria se valida con `time.LoadLocation` y la moneda contra una lista cerrada de códigos ISO 4217 (`currencies`). El enlace es `HUB_PUBLIC_URL` (o la URL de la app de PocketBase); si el correo de bienvenida falla, la membership se mantiene y la respuesta lleva `emailSent: false` y un aviso, sin detalles técnicos.
 
