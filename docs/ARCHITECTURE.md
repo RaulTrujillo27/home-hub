@@ -177,10 +177,16 @@ Requisitos que el código web cumple desde el principio para que Capacitor sea "
 
 ## 10. Despliegue y operación
 
-- `deploy/Dockerfile` multi-stage: `node` (build web) → `golang` (build con `web/dist` embebido, `CGO_ENABLED=0`) → `distroless`/`alpine`. Un volumen `pb_data`.
-- `deploy/compose.yaml`: servicio `hub` + sidecar `tailscale` con Funnel → HTTPS público en `*.ts.net`.
-- Backups: backup S3 nativo de PocketBase programado (cron diario, retención N) a R2 o B2. `deploy/RESTORE.md` con un ensayo de restauración real.
-- Migrar a Oracle Cloud Free (opción C) = mismo `compose.yaml` en otra máquina + restaurar backup.
+Producción (decisión del 29/11/2026): VM Ampere de Oracle Cloud "Always Free" con Docker, sin dominio, URL `https://<máquina>.<tailnet>.ts.net`. Plan B: un VPS pequeño con el mismo compose y la copia. Guía de operación: [`deploy/README.md`](../deploy/README.md).
+
+- **Imagen:** `deploy/Dockerfile` multi-stage y multi-arquitectura (`linux/arm64` + `linux/amd64`): `node` (build web) → `golang` (compilación cruzada con la web embebida, `CGO_ENABLED=0`, `time/tzdata` embebido) → `distroless/static:nonroot`, sin shell. Comprobación de salud con el propio binario (`hub healthcheck`). Bases fijadas por digest.
+- **Versiones:** un tag `vX.Y.Z` ejecuta el gate y publica la imagen en `ghcr.io` con `X.Y.Z` y `stable` (`.github/workflows/release.yml`). En cada PR la CI construye las dos arquitecturas sin publicar y prueba la amd64 (`docker.yml`). La VM nunca compila.
+- **Compose:** `hub` + sidecar `tailscale` con Funnel declarado en `deploy/tailscale/serve.json` → `http://hub:8090`. El hub **no publica puertos en la IP pública** (solo `127.0.0.1:8090`, para la consola); rootfs de solo lectura, sin capacidades, logs rotados.
+- **Proxy de confianza (#14):** `HUB_TRUSTED_PROXY_HEADER=X-Forwarded-For` (lo fija el compose) y se usa la IP **más a la derecha** (`UseLeftmostIP=false`), la que añade Tailscale; lo de la izquierda lo controla el cliente. Así los límites por IP bloquean solo al que los supera aunque falsifique la cabecera, y no a todos. Es seguro porque nadie llega al hub sin pasar por el proxy (sin puertos públicos). En desarrollo va vacía. Se aplica en memoria desde el entorno.
+- **Panel técnico solo privado:** con la cabecera `Tailscale-Funnel-Request` (Tailscale la pone en lo que llega por Funnel y la quita si la manda el cliente) o, tras el proxy, con una IP de cliente fuera de rangos privados/Tailscale, el hub responde 404 a `/_/`, `/api/collections/_superusers/…` (por nombre o id), `/api/settings`, `/api/backups`, `/api/logs`, `/api/crons`, y 403 a cualquier petición con sesión de superusuario. Desde el tailnet o la consola de la VM funciona igual que siempre.
+- **Backups:** backup nativo de PocketBase a Backblaze B2, configurado **solo desde el entorno** (`HUB_BACKUP_CRON`, `HUB_BACKUP_MAX_KEEP`, `S3_*`), validado al arrancar y nunca guardado en la base de datos (mismo patrón que SMTP). Diario a las 01:30 UTC, se guardan 14. Tras cada copia: latido opcional a Healthchecks.io por `safehttp` (`/fail` si falla) y marca `pb_data/.hub_state/last_backup_ok` (excluida de la propia copia). `deploy/RESTORE.md` con un ensayo real (fase 3).
+- **VM:** `deploy/cloud-init.yaml` instala Docker, actualizaciones de seguridad automáticas, Tailscale y cortafuegos (solo SSH de entrada), y `deploy/vm/install.sh` deja `/opt/hub`, el servicio systemd y `hub-update.timer` (02:00 UTC): actualiza a `stable` solo si hay una copia correcta de menos de 1 h. Volver atrás: `HUB_IMAGE_TAG=X.Y.Z`.
+- **Migrar** (plan B) = mismo `compose.yaml` en otra máquina + `.env` + restaurar la copia + reconectar Tailscale con el mismo nombre de máquina.
 
 ## 11. Plan de construcción
 
@@ -204,7 +210,9 @@ Orden según dependencias (épicas de `BOOTSTRAP.md`). Cada épica se divide en 
 | # | Decisión | Recomendación | Bloquea |
 |---|---|---|---|
 | 1 | Nombre e icono | Provisional "Hub Familiar" | Manifest de la PWA (E2), no antes |
-| 2 | Hosting | A (casa + Tailscale Funnel); migrar a C si hace falta | E3 |
+| 2 | Hosting | **Decidido (29/11/2026):** Oracle Cloud "Always Free" (VM ARM) + Tailscale Funnel, sin dominio; plan B VPS de ~4–5 €/mes con el mismo compose. Pendiente antes de publicar en Oracle: nombre de la dirección y si se pasa la cuenta a "Pay As You Go" | E3 |
+| 7 | Backups y avisos | **Decidido (29/11/2026):** Backblaze B2, copia diaria de madrugada, 14 copias; UptimeRobot + Healthchecks.io; actualización nocturna tras la copia, solo de versiones publicadas | E3 |
+| 8 | Panel técnico `/_/` | **Decidido (29/11/2026):** no accesible desde la URL pública, solo red privada Tailscale o consola (§10) | E3 |
 | 3 | Apple / Google Play | PWA + APK directo; pagar solo si hace falta | E9 |
 | 4 | SMTP | **Decidido:** SMTP desde M1 (login OTP). Brevo gratis; dominio propio solo si los correos caen en spam | E1 (configurar antes de probar con la familia) |
 | 5 | Login con Google | Posponer; solo vincular cuentas existentes | Nada |
