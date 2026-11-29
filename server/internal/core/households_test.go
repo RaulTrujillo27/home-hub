@@ -357,7 +357,6 @@ func TestRemoveMember(t *testing.T) {
 	run(t, w, []tests.ApiScenario{
 		{Name: "anonymous", Method: http.MethodDelete, URL: memberURL(coretest.HouseA, coretest.Carol), ExpectedStatus: 401, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: carolA},
 		{Name: "member of the house", Method: http.MethodDelete, URL: memberURL(coretest.HouseA, coretest.Alice), Headers: w.Auth(coretest.Carol), ExpectedStatus: 403, ExpectedContent: []string{notAllowed}, AfterTestFunc: membershipRole(coretest.HouseA, coretest.Alice, "owner")},
-		{Name: "member removing themselves", Method: http.MethodDelete, URL: memberURL(coretest.HouseA, coretest.Carol), Headers: w.Auth(coretest.Carol), ExpectedStatus: 403, ExpectedContent: []string{notAllowed}, AfterTestFunc: carolA},
 		{Name: "owner of another house", Method: http.MethodDelete, URL: memberURL(coretest.HouseA, coretest.Carol), Headers: w.Auth(coretest.Bob), ExpectedStatus: 403, ExpectedContent: []string{notAllowed}, AfterTestFunc: carolA},
 		// Carol owns C but only as member in A: she cannot act on A from C.
 		{Name: "owner of C acting on A", Method: http.MethodDelete, URL: memberURL(coretest.HouseA, coretest.Alice), Headers: w.Auth(coretest.Carol), ExpectedStatus: 403, ExpectedContent: []string{notAllowed}, AfterTestFunc: membershipRole(coretest.HouseA, coretest.Alice, "owner")},

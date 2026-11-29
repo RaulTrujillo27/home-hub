@@ -17,7 +17,7 @@ const welcomeFailed = "No se pudo enviar el correo de bienvenida. Comparte el en
 //	PATCH  /api/hub/households/{id}                         admin or owner (name, icon, timezone, currency)
 //	PATCH  /api/hub/households/{id}/profile                 the member themself (nickname, relation, color)
 //	POST   /api/hub/households/{id}/members                 admin or owner
-//	DELETE /api/hub/households/{id}/members/{userId}        admin or owner
+//	DELETE /api/hub/households/{id}/members/{userId}        admin or owner; any member for their own id (leave)
 //	PATCH  /api/hub/households/{id}/members/{userId}/role   admin
 //	GET    /api/hub/households/{id}/modules                 members and admin (registered modules + state)
 //	PUT    /api/hub/households/{id}/modules/{moduleId}      admin or owner ({ enabled })
@@ -84,11 +84,12 @@ func addMemberHandler(e *core.RequestEvent) error {
 }
 
 func removeMemberHandler(e *core.RequestEvent) error {
-	household, err := AuthorizeManage(e.App, e.Auth, e.Request.PathValue("id"))
+	userID := e.Request.PathValue("userId")
+	household, err := AuthorizeRemoveMember(e.App, e.Auth, e.Request.PathValue("id"), userID)
 	if err != nil {
 		return err
 	}
-	if err := RemoveMember(e.App, household, e.Auth, e.Request.PathValue("userId")); err != nil {
+	if err := RemoveMember(e.App, household, e.Auth, userID); err != nil {
 		return err
 	}
 	return e.NoContent(http.StatusNoContent)
