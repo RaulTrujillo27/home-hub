@@ -3,8 +3,12 @@
 package main
 
 import (
+	"fmt"
 	"log"
 	"os"
+	// Embedded timezone database: households validate and use IANA zones
+	// even where the system has no tzdata (#15).
+	_ "time/tzdata"
 
 	"github.com/pocketbase/pocketbase"
 	"github.com/pocketbase/pocketbase/core"
@@ -21,13 +25,24 @@ var registered = []modules.Module{
 }
 
 func main() {
+	// `hub healthcheck [url]`: Docker health probe; handled before PocketBase
+	// so it never opens pb_data.
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		if err := healthcheck(healthcheckURL(os.Args)); err != nil {
+			fmt.Fprintln(os.Stderr, "healthcheck:", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	app := pocketbase.New()
 
 	// Core: importing the package registers its migrations; this binds its hooks.
 	if err := hubcore.Register(app); err != nil {
 		log.Fatal(err)
 	}
-	// SMTP_* and HUB_ADMIN_EMAIL, applied on serve (after migrations).
+	// SMTP_*, HUB_TRUSTED_PROXY_HEADER, backups (HUB_BACKUP_*, S3_*) and
+	// HUB_ADMIN_EMAIL, applied on serve (after migrations).
 	hubcore.ConfigureFromEnv(app, os.Getenv)
 	// `hub access-link <email>`: emergency link printed to stdout only.
 	app.RootCmd.AddCommand(hubcore.NewAccessLinkCommand(app))
