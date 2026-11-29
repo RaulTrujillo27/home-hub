@@ -22,12 +22,19 @@ import { modules } from '../modules/index'
 import { RESERVED_MODULE_IDS } from '../modules/contract'
 import { DashboardPage } from './shell/DashboardPage'
 import { ModuleGate } from './shell/ModuleGate'
+import { OfflineBanner } from './pwa/OfflineBanner'
+import { UpdateNotice } from './pwa/UpdateNotice'
 
+// Connection and update notices stay outside the boundary: still visible if a page fails.
 const rootRoute = createRootRoute({
   component: () => (
-    <ErrorBoundary>
-      <Outlet />
-    </ErrorBoundary>
+    <>
+      <OfflineBanner />
+      <ErrorBoundary>
+        <Outlet />
+      </ErrorBoundary>
+      <UpdateNotice />
+    </>
   ),
 })
 

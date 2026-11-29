@@ -71,6 +71,16 @@ describe('logout', () => {
     expect(del).not.toHaveBeenCalledWith('workbox-precache-v2-x')
   })
 
+  it('borra lo guardado de la sesión (última casa) y conserva las preferencias del dispositivo', async () => {
+    signIn()
+    localStorage.setItem('hub.lastHousehold', 'h1')
+    localStorage.setItem('hub.device.installNoticeDismissed', '1')
+    await logout()
+    expect(localStorage.getItem('hub.lastHousehold')).toBeNull()
+    expect(localStorage.getItem('hub.device.installNoticeDismissed')).toBe('1')
+    localStorage.clear()
+  })
+
   it('tolera que no existan IndexedDB ni caches', async () => {
     signIn()
     vi.stubGlobal('indexedDB', undefined)

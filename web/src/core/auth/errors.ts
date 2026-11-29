@@ -1,6 +1,6 @@
 import { ClientResponseError } from 'pocketbase'
 
-const OFFLINE = 'No se puede conectar con el servidor. Comprueba tu conexión e inténtalo de nuevo.'
+const OFFLINE = 'Sin conexión. No se puede conectar con el servidor. Comprueba tu conexión e inténtalo de nuevo.'
 const TOO_MANY = 'Demasiados intentos. Espera un momento y vuelve a intentarlo.'
 const INVALID_CODE = 'El código no es válido o ha caducado. Revisa el correo o pide uno nuevo.'
 const GENERIC = 'No se ha podido completar la petición. Revisa los datos e inténtalo de nuevo.'

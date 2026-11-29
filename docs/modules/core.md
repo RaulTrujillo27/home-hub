@@ -76,8 +76,17 @@ Playwright levanta solo una pila desechable en puertos propios (no choca con `np
 |---|---|---|
 | Mailpit | SMTP `127.0.0.1:11025`, API `127.0.0.1:18025` | Captura los correos; los tests leen de su API los códigos y enlaces. |
 | Servidor Go | `127.0.0.1:18090` | Se compila y arranca con una carpeta de datos nueva en el temporal del sistema (`home-hub-e2e`, se borra en cada ejecución) y `HUB_ADMIN_EMAIL=admin@example.test`. |
-| Vite | `http://localhost:5174` | La web, con `/api` redirigido al servidor anterior (`HUB_API_URL`). |
+| Web (`vite build` + `vite preview`) | `http://localhost:5174` | La web compilada con su service worker, con `/api` redirigido al servidor anterior (`HUB_API_URL`). |
 
 Los datos se siembran con la propia app (el admin entra con su código desde Mailpit y crea casas y códigos en `/admin`), nunca tocando la base de datos. Las pruebas van en serie y cada persona entra una sola vez, porque el servidor limita los códigos por IP; por eso no hay reintentos. La configuración está en `web/playwright.config.ts` y el arranque de servidores en `web/e2e/launch.mjs`.
 
 Si falla por «no se pudo borrar … home-hub-e2e», queda un servidor e2e anterior en marcha: ciérralo y repite.
+
+## Instalar la app (PWA)
+
+La web se instala como una app en el móvil, sin tienda.
+
+- **Android (Chrome):** abre la dirección del Hub y pulsa el botón **Instalar** o el menú ⋮ → **Instalar aplicación**.
+- **iPhone (Safari):** abre la dirección en Safari, pulsa **Compartir** → **Añadir a pantalla de inicio**.
+- **Actualizaciones:** cuando hay una versión nueva, la app muestra «Hay una versión nueva»; pulsa **Actualizar**.
+- **Sin conexión:** la app se abre (el armazón de pantallas queda en caché), pero los datos necesitan conexión.

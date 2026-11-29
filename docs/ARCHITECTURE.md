@@ -124,6 +124,7 @@ Ningún cambio de membership ni de `role` pasa por la `updateRule` genérica: va
 
 ## 5. Módulos enchufables
 
+- **Guía paso a paso para crear un módulo: [`docs/modules/README.md`](modules/README.md).**
 - **Backend:** cada módulo implementa `Module { ID(); Dependencies(); Register(app) }` (`internal/modules`). `cmd/hub/main.go` tiene la lista; `modules.RegisterAll` valida ids, duplicados, dependencias inexistentes y ciclos al arrancar (el servidor no arranca y el error nombra los módulos) y entrega al core el catálogo de módulos del binario. Las migraciones del módulo se registran en el `init()` de su paquete.
 - **Estado por casa:** colección `household_modules` (`household`, `module_id`, `enabled`, `settings` json; único `household+module_id`). La leen los miembros (`rules.Member`); solo escribe el backend. Una fila con un `module_id` que ya no está en el binario se ignora.
   - `GET /api/hub/households/{id}/modules` (miembros y admin de plataforma) → `{ "items": [{ "id", "dependencies", "enabled", "settings" }] }` con los módulos registrados en orden de dependencias.
