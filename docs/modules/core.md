@@ -88,5 +88,5 @@ La web se instala como una app en el móvil, sin tienda.
 
 - **Android (Chrome):** abre la dirección del Hub y pulsa el botón **Instalar** o el menú ⋮ → **Instalar aplicación**.
 - **iPhone (Safari):** abre la dirección en Safari, pulsa **Compartir** → **Añadir a pantalla de inicio**.
-- **Actualizaciones:** cuando hay una versión nueva, la app muestra «Hay una versión nueva»; pulsa **Actualizar**.
+- **Actualizaciones:** cuando hay una versión nueva, la app muestra «Hay una versión nueva»; pulsa **Actualizar**. Para que el móvil la detecte pronto, el servidor envía `sw.js`, `index.html`, `manifest.webmanifest` y el resto de ficheros sin hash (también la navegación que cae en `index.html`) con `Cache-Control: no-cache`; solo los ficheros con hash de `assets/` llevan caché larga (`max-age=31536000, immutable`).
 - **Sin conexión:** la app se abre (el armazón de pantallas queda en caché), pero los datos necesitan conexión.
