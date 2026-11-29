@@ -95,6 +95,17 @@ En la misma transacción que el cambio, `module_id = "shopping"`:
 
 Añadir, editar, marcar o borrar productos sueltos no deja evento. Los resúmenes solo llevan el nombre de la lista y números.
 
+## Web y sin conexión (fase 2, #77)
+
+Código en `web/src/modules/shopping/`. Resumen; la versión final llega con la fase 3 (#78).
+
+- **Datos locales:** una base IndexedDB (Dexie) por usuario y casa (`hub-shopping-<usuario>-<casa>`) con listas, productos (copia del servidor y lo que se ve), cola de cambios (outbox), sugerencias, orden de categorías y avisos. TanStack Query lee de ahí (`moduleKey(casa, "shopping", "local")`). Si el navegador no deja guardar (modo privado o sin espacio), se avisa y funciona en memoria, solo con conexión.
+- **Outbox:** cada cambio de un producto (añadir, editar, marcar, borrar) se guarda en la base y en la cola en la misma transacción, con id de producto e id de operación generados en el cliente, y se ve al instante con "Sin enviar". La cola se envía en orden y en lotes de 100 a `POST …/sync` al abrir, al volver la red y al reconectar el tiempo real; los fallos de red, 429 y 5xx se reintentan con espera creciente (2 s, 4 s… hasta 60 s); un rechazo sale de la cola con un aviso visible ("Ana borró «leche»" si ganó un borrado, D1). Al vaciarse la cola se recarga todo.
+- **Vaciar marcados:** con conexión y sin cambios en cola usa la ruta del servidor (deja la actividad); si no, encola el borrado de los marcados de esa lista.
+- **Listas y orden de categorías:** solo con conexión (API de registros y `PUT …/category-order`).
+- **Tiempo real:** suscripción a `shopping_items` y `shopping_lists` de la casa; un evento antiguo no pisa uno más nuevo (`rev`); al reconectar se envía la cola y se recarga todo. Se cancela al salir de la casa o cerrar sesión.
+- **Higiene:** cerrar sesión con cambios sin enviar pide confirmación (D10) y borra las bases del usuario; un 403 de `/api/m` borra la base de esa casa; otra casa usa otra base y otras claves de caché.
+
 ## Fuera de alcance
 
 Push (E8), precios o presupuesto, fotos, compartir listas entre casas, catálogos o scraping de supermercados, fusión automática de duplicados (D7: el aviso "Ya está en la lista" es de la web), generación desde recetas (E7, que usará `shopping.Service`). Web, offline con Dexie, widget (D6) y aviso al cerrar sesión (D10): fase 2 (#77).
