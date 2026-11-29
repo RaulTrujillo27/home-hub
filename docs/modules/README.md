@@ -25,6 +25,7 @@ Regla de oro: **ningún módulo importa código interno de otro**. Si necesitas 
 4. **API** (`api.ts`): usa el SDK `pocketbase` vía `pb` y claves de caché con `moduleKey(householdId, ID, ...)` (siempre bajo la casa, para no mezclar datos al cambiar de casa). Tras una mutación que registre actividad, invalida `activityKey(householdId)`. Errores esperados inline con `expectedMessage`; los inesperados van al `ErrorBoundary`.
 5. **Imports permitidos**: solo `../contract` (manifiesto, `useHouseholdId`, `useHousehold`, `useMembership`, `usePerson`, fechas…), `src/ui` y `src/lib`; nunca otro módulo ni internos del core.
 6. **UI**: mobile-first a 375 px, con estados de carga, vacío, error y datos; objetivos táctiles ≥ 44 px.
+   - **Datos sin conexión** (solo si la issue lo pide): sigue el patrón de `shopping` ([`shopping.md`](shopping.md#sin-conexión-patrón-offline), [ARCHITECTURE §7](../ARCHITECTURE.md#7-offline-lista-de-la-compra-y-realtime)): base Dexie por usuario y casa, outbox con ids generados en el cliente y una ruta de sincronización idempotente en el servidor, conflictos resueltos en el servidor, nada de `/api` en el service worker, `pendingChanges` en el manifiesto y borrado de la base local al cerrar sesión y ante un 403. Añade un e2e Playwright con `context.setOffline(true)` (ver `web/e2e/shopping.spec.ts`).
 7. **Registro**: añade el manifiesto a `modules` en `web/src/modules/index.ts` (único punto de registro).
 
 ## 3. Activación y desactivación

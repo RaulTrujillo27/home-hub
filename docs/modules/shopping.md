@@ -1,8 +1,19 @@
 # Lista de la compra (`shopping`)
 
-> Borrador de la fase 1 (backend, #76). Se completa en la fase 3 (#78) con la web, el offline y las pruebas e2e.
+Listas comunes de la casa que se pueden usar sin conexión: cada miembro ve en segundos lo que otro añade o marca, y al volver la red los cambios hechos sin cobertura se envían sin perderse ni duplicarse. Sin dependencias. Código en `server/internal/modules/shopping/` y `web/src/modules/shopping/`; pruebas de punta a punta en `web/e2e/shopping.spec.ts`. Construido en las fases #76 (servidor), #77 (web) y #78 (e2e y documentación) de la épica #6, con las decisiones D1–D10 aprobadas en ella (todas según la recomendación):
 
-Listas comunes de la casa que se pueden usar sin conexión: cada miembro ve en segundos lo que otro añade o marca, y al volver la red los cambios hechos sin cobertura se envían sin perderse ni duplicarse. Sin dependencias. Código en `server/internal/modules/shopping/` (y `web/src/modules/shopping/` en la fase 2). Decisiones D1–D10 aprobadas en #6.
+| | Decisión |
+|---|---|
+| D1 | Borrado gana sobre edición: quien editaba ve «Ana borró «leche»». |
+| D2 | Categorías fijas (10); cada casa las ordena; se recuerda la categoría de cada producto. |
+| D3 | «Súper» siempre existe (se renombra, no se borra); más listas a voluntad; borrar una lista borra sus productos tras confirmar. |
+| D4 | Cualquier miembro puede hacerlo todo. |
+| D5 | Actividad solo con resúmenes, nunca por producto. |
+| D6 | El panel muestra «Súper»: pendientes y añadir rápido. |
+| D7 | Un producto ya pendiente avisa «Ya está en la lista»; nunca se fusiona. |
+| D8 | Sugerencias del histórico de la casa (sobreviven a vaciar marcados) y se pueden olvidar. |
+| D9 | Cantidad (con decimales) y unidad opcionales; unidad con sugerencias y texto libre. |
+| D10 | Cerrar sesión con cambios sin enviar pide confirmación; al cerrar se borran las listas del dispositivo. |
 
 ## Datos
 
@@ -95,17 +106,65 @@ En la misma transacción que el cambio, `module_id = "shopping"`:
 
 Añadir, editar, marcar o borrar productos sueltos no deja evento. Los resúmenes solo llevan el nombre de la lista y números.
 
-## Web y sin conexión (fase 2, #77)
+## Sincronización y conflictos
 
-Código en `web/src/modules/shopping/`. Resumen; la versión final llega con la fase 3 (#78).
+Los productos se cambian solo por `POST …/sync` (contrato completo en [ARCHITECTURE §7.1](../ARCHITECTURE.md#71-contrato-de-sincronización-post-apimshoppinghouseholdshouseholdidsync)). Resumen de las reglas:
+
+- **Sin duplicados.** El id del producto y el de cada operación los genera el cliente; reenviar una operación o crear dos veces el mismo id no tiene efecto (`already_applied`). Un lote cortado a medias se reenvía sin riesgo.
+- **Último en escribir gana por campo**, en orden de llegada al servidor (nunca por el reloj del móvil): dos ediciones de campos distintos se combinan; del mismo campo gana la última en llegar.
+- **Marcado gana sobre desmarcado no visto.** Si uno marca y otro, sin haberlo visto, desmarca, queda marcado. Un desmarcado hecho después de ver el marcado sí se aplica.
+- **Borrado gana sobre edición (D1).** La edición de un producto ya borrado se rechaza y la web avisa «Ana borró «leche»».
+- **Rechazos** (validación, lista de otra casa…): la operación sale de la cola con un aviso visible; nunca bloquea la cola ni se pierde en silencio.
+
+Comprobado en e2e: los dos miembros sin conexión, uno marca «Leche» y el otro edita su nota; al volver la red, el producto queda marcado y con la nota nueva en el servidor y en los dos dispositivos.
+
+## Web
+
+Pantalla `/h/{casa}/shopping` y widget del panel, mobile-first a 375 px (objetivos táctiles de al menos 44 px):
+
+- **Lista:** campo «Añadir producto» fijo arriba con sugerencias (D8) y aviso «Ya está en la lista» (D7); pendientes agrupados por categoría en el orden de la casa (D2); «Marcados (n)» al final, tachados, con quién y cuándo los marcó (en la zona horaria de la casa) y «Vaciar marcados» con confirmación. Casilla con nombre accesible («Marcar leche») y anuncio `aria-live` al añadir, marcar, guardar o borrar.
+- **Editar producto** (hoja): nombre, cantidad, unidad, categoría, nota y lista; borrar con confirmación.
+- **Listas** (hoja): crear, renombrar, ordenar y borrar (D3). **Orden de las categorías** (hoja): subir y bajar con botones. Las dos necesitan conexión.
+- **Estados:** carga (esqueleto), vacío («La lista está vacía»), error con «Reintentar», datos, sin conexión (aviso «Sin conexión: los cambios se guardan en este dispositivo…»), pendiente («Sin enviar» en cada producto y «3 cambios sin enviar» arriba, con icono y texto, no solo color), «Todo guardado», dispositivo sin almacenamiento (aviso) y acceso perdido («Ya no tienes acceso a esta lista»).
+- **Widget (D6):** pendientes de «Súper», cambios sin enviar, añadir rápido y «Abrir la lista»; también sin conexión.
+
+## Sin conexión (patrón offline)
+
+Es el módulo de referencia para cualquier módulo que tenga que funcionar sin red:
 
 - **Datos locales:** una base IndexedDB (Dexie) por usuario y casa (`hub-shopping-<usuario>-<casa>`) con listas, productos (copia del servidor y lo que se ve), cola de cambios (outbox), sugerencias, orden de categorías y avisos. TanStack Query lee de ahí (`moduleKey(casa, "shopping", "local")`). Si el navegador no deja guardar (modo privado o sin espacio), se avisa y funciona en memoria, solo con conexión.
-- **Outbox:** cada cambio de un producto (añadir, editar, marcar, borrar) se guarda en la base y en la cola en la misma transacción, con id de producto e id de operación generados en el cliente, y se ve al instante con "Sin enviar". La cola se envía en orden y en lotes de 100 a `POST …/sync` al abrir, al volver la red y al reconectar el tiempo real; los fallos de red, 429 y 5xx se reintentan con espera creciente (2 s, 4 s… hasta 60 s); un rechazo sale de la cola con un aviso visible ("Ana borró «leche»" si ganó un borrado, D1). Al vaciarse la cola se recarga todo.
+- **Outbox:** cada cambio de un producto (añadir, editar, marcar, borrar) se guarda en la base y en la cola en la misma transacción y se ve al instante con «Sin enviar». La cola se envía en orden y en lotes de 100 al abrir, al volver la red (evento `online`) y al reconectar el tiempo real; los fallos de red, 429 y 5xx se reintentan con espera creciente (2 s, 4 s… hasta 60 s). Al vaciarse la cola se recarga todo del servidor.
+- **Persistencia:** la cola sobrevive a recargar o cerrar la app mientras no se cierre sesión (e2e: con el envío bloqueado, recargar mantiene el producto y «1 cambio sin enviar»; al volver la red se envía una sola vez).
 - **Vaciar marcados:** con conexión y sin cambios en cola usa la ruta del servidor (deja la actividad); si no, encola el borrado de los marcados de esa lista.
 - **Listas y orden de categorías:** solo con conexión (API de registros y `PUT …/category-order`).
-- **Tiempo real:** suscripción a `shopping_items` y `shopping_lists` de la casa; un evento antiguo no pisa uno más nuevo (`rev`); al reconectar se envía la cola y se recarga todo. Se cancela al salir de la casa o cerrar sesión.
-- **Higiene:** cerrar sesión con cambios sin enviar pide confirmación (D10) y borra las bases del usuario; un 403 de `/api/m` borra la base de esa casa; otra casa usa otra base y otras claves de caché.
+- **Service worker:** solo guarda el shell de la app, nunca respuestas de `/api` (test de `runtimeCaching` vacío). Los datos sin conexión viven solo en Dexie.
+- **Límite actual:** la app tiene que abrirse con conexión. Una vez abierta se puede seguir usando sin red (la lista, el panel y la navegación entre ambos). Si se recarga o se abre **en frío sin red**, el shell del núcleo no puede cargar la casa (la pide al servidor) y muestra «Sin conexión» con «Reintentar» en lugar de la lista; los cambios pendientes siguen guardados y se envían al volver la red. Abrir la lista en frío sin red requiere que el núcleo guarde la casa en el dispositivo (pendiente de issue propia).
+
+## Tiempo real
+
+Con conexión, la web se suscribe a `shopping_items` y `shopping_lists` de la casa; las reglas de lista de PocketBase filtran cada evento (otra casa no recibe nada). Un evento antiguo no pisa uno más nuevo (`rev`). Al reconectar se envía la cola y se recarga todo, por si se perdieron eventos. La suscripción se cancela al salir de la casa o cerrar sesión. En e2e, lo que un miembro añade, marca, edita o borra aparece en el otro en segundos (el test admite hasta 10 s).
+
+## Higiene de datos en el dispositivo
+
+- **Cerrar sesión:** con cambios sin enviar se pide confirmación (D10: «Tienes 1 cambio sin enviar; si cierras sesión se perderán») y después se borran todas las bases de ese usuario (también donde el navegador no permite listarlas) junto con el resto de datos locales del núcleo. La siguiente persona que entra en el mismo navegador empieza sin nada.
+- **Expulsión o módulo desactivado:** un 403 de `/api/m` borra la base de esa casa y la pantalla explica por qué.
+- **Otra casa:** usa otra base y otras claves de caché; una persona de otra casa no ve la lista ni por URL ni por la API, y su `sync` responde 403.
+
+## Pruebas
+
+- **Go** (`server/internal/modules/shopping/*_test.go`): aislamiento de cada colección (`coretest.AssertIsolation`), módulo desactivado, sincronización (idempotencia, conflictos, D1), realtime sin fuga a otra casa, `shopping.Service` y actividad.
+- **Vitest** (`web/src/modules/shopping/*.test.ts(x)`): modelo, motor de sincronización (outbox, reintentos, rechazos, realtime) y pantallas con sus estados.
+- **Playwright** (`web/e2e/shopping.spec.ts`, a 375 px contra el servidor real con datos semilla: una casa con `shopping`, dos miembros y una persona de otra casa):
+
+| Prueba | Qué demuestra |
+|---|---|
+| sin conexión | añadir, editar, marcar y borrar (también desde el widget) quedan «Sin enviar»; al volver la red el servidor tiene exactamente esos cambios, sin duplicados, y el indicador desaparece |
+| cola y recarga | la cola guardada en el dispositivo sobrevive a recargar y se envía una sola vez |
+| tiempo real | dos miembros ven en segundos lo que el otro añade, marca, edita o borra |
+| conflicto | uno marca y otro edita la nota sin conexión: queda marcado y con la nota |
+| 375 px y 200 productos | sin desbordamiento horizontal, objetivos de 44 px y marcar responde al momento |
+| higiene | cerrar sesión con cambios pendientes avisa y borra la lista; la siguiente persona (de otra casa) no ve nada, ni por URL ni por la API |
 
 ## Fuera de alcance
 
-Push (E8), precios o presupuesto, fotos, compartir listas entre casas, catálogos o scraping de supermercados, fusión automática de duplicados (D7: el aviso "Ya está en la lista" es de la web), generación desde recetas (E7, que usará `shopping.Service`). Web, offline con Dexie, widget (D6) y aviso al cerrar sesión (D10): fase 2 (#77).
+Push (E8), precios o presupuesto, fotos, compartir listas entre casas, catálogos o scraping de supermercados, fusión automática de duplicados (D7), generación desde recetas (E7, que usará `shopping.Service`), listas y orden de categorías sin conexión, y abrir la app en frío sin red (depende del núcleo, ver «Límite actual»).
