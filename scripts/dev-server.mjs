@@ -5,10 +5,13 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-const goOnWindows = "C:\Program Files\Go\bin\go.exe";
+const goOnWindows = join("C:\\Program Files", "Go", "bin", "go.exe");
 const go = process.platform === "win32" && existsSync(goOnWindows) ? goOnWindows : "go";
 
-const child = spawn(go, ["run", "./cmd/hub", "serve", "--http=127.0.0.1:8090"], {
+// PocketBase's dev mode prints every SQL query (with personal data) to the console.
+// Off by default; HUB_SQL_LOG=1 turns it on when debugging queries.
+const dev = process.env.HUB_SQL_LOG === "1";
+const child = spawn(go, ["run", "./cmd/hub", "serve", "--http=127.0.0.1:8090", `--dev=${dev}`], {
   cwd: join(import.meta.dirname, "..", "server"),
   stdio: "inherit",
 });

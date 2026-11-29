@@ -135,10 +135,14 @@ describe('casas', () => {
       'PATCH /api/hub/households/h1/members/u1/role': () => apiError(404, 'No es miembro de esta casa'),
     })
     renderApp('/admin')
+    // Wait for the list to be loaded and settled before acting on it.
+    await screen.findByRole('heading', { name: /Casa Pérez/ })
     fireEvent.click(await screen.findByRole('button', { name: 'Nombrar owner a Luis' }))
     await waitFor(() =>
       expect(send).toHaveBeenCalledWith('/api/hub/households/h1/members/u2/role', { method: 'PATCH', body: { role: 'owner' } }),
     )
+    // The mutation has settled once its button is enabled again (not «Guardando…»).
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Nombrar owner a Luis' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: 'Quitar owner a Anita' }))
     expect(await screen.findByText('No es miembro de esta casa')).toBeInTheDocument()
     expect(send).toHaveBeenCalledWith('/api/hub/households/h1/members/u1/role', { method: 'PATCH', body: { role: 'member' } })
