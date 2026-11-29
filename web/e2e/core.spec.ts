@@ -115,9 +115,19 @@ test('aislamiento: el miembro de A no ve la casa B ni entrando por URL', async (
 
 test('cerrar sesión vuelve al login y las rutas privadas piden entrar', async ({ browser }) => {
   const page = await asUser(browser, memberState)
+  // At 375 px the household name fits whole next to the profile menu (#57).
+  await page.setViewportSize({ width: 375, height: 740 })
   await page.goto(`/h/${idA}`)
   await expect(page.getByRole('banner')).toContainText(houseA)
-  await page.getByRole('button', { name: 'Cerrar sesión' }).click()
+  const name = page.getByRole('banner').getByText(houseA)
+  expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  const menuButton = page.getByRole('button', { name: 'Menú de perfil' })
+  await menuButton.click()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(menuButton).toBeFocused()
+  await menuButton.click()
+  await page.getByRole('menuitem', { name: 'Cerrar sesión' }).click()
   await expect(page).toHaveURL(/\/login/)
   await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible()
 
@@ -290,7 +300,8 @@ test.describe('E2: módulos y PWA', () => {
     await page.getByRole('button', { name: 'Reintentar' }).click()
     await expect(page.getByRole('banner')).toContainText(houseB)
 
-    await page.getByRole('button', { name: 'Cerrar sesión' }).click()
+    await page.getByRole('button', { name: 'Menú de perfil' }).click()
+    await page.getByRole('menuitem', { name: 'Cerrar sesión' }).click()
     await expect(page).toHaveURL(/\/login/)
     const left = await page.evaluate(async () => ({
       storage: Object.keys(localStorage),

@@ -190,3 +190,59 @@ describe('expulsión y casa ajena', () => {
     expect(await screen.findByRole('heading', { name: 'Elige una casa' })).toBeInTheDocument()
   })
 })
+
+describe('menú de perfil en la cabecera de la casa', () => {
+  const trigger = () => within(screen.getByRole('banner')).getByRole('button', { name: 'Menú de perfil' })
+
+  it('«Cerrar sesión» está dentro del menú: el botón indica si está abierto y el foco entra en el menú', async () => {
+    signIn(ana)
+    mockCore()
+    mockHubSend()
+    renderApp('/h/h1')
+    await waitFor(() => expect(screen.getByRole('banner')).toHaveTextContent('Casa Pérez'))
+    expect(trigger()).toHaveAttribute('aria-expanded', 'false')
+    expect(trigger()).toHaveAttribute('aria-haspopup', 'menu')
+    expect(screen.queryByRole('button', { name: 'Cerrar sesión' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Cerrar sesión' })).not.toBeInTheDocument()
+
+    fireEvent.click(trigger())
+    expect(trigger()).toHaveAttribute('aria-expanded', 'true')
+    const menu = screen.getByRole('menu', { name: 'Menú de perfil' })
+    expect(within(menu).getByText('Ana')).toBeInTheDocument()
+    expect(within(menu).getByRole('menuitem', { name: 'Cerrar sesión' })).toHaveFocus()
+  })
+
+  it('Esc cierra el menú y devuelve el foco al botón', async () => {
+    signIn(ana)
+    mockCore()
+    mockHubSend()
+    renderApp('/h/h1')
+    fireEvent.click(await screen.findByRole('button', { name: 'Menú de perfil' }))
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Cerrar sesión' }), { key: 'Escape' })
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(trigger()).toHaveAttribute('aria-expanded', 'false')
+    expect(trigger()).toHaveFocus()
+  })
+
+  it('pulsar fuera cierra el menú', async () => {
+    signIn(ana)
+    mockCore()
+    mockHubSend()
+    renderApp('/h/h1')
+    fireEvent.click(await screen.findByRole('button', { name: 'Menú de perfil' }))
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+    fireEvent.pointerDown(document.body)
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('«Cerrar sesión» desde el menú lleva al login', async () => {
+    signIn(ana)
+    mockCore()
+    mockHubSend()
+    renderApp('/h/h1')
+    fireEvent.click(await screen.findByRole('button', { name: 'Menú de perfil' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Cerrar sesión' }))
+    expect(await screen.findByRole('heading', { name: 'Entrar' })).toBeInTheDocument()
+    expect(pb.authStore.isValid).toBe(false)
+  })
+})
