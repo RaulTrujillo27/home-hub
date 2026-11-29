@@ -24,7 +24,9 @@ func NormalizeEmail(email string) string {
 }
 
 // NewUser builds (without saving) a users record with a normalized email and a
-// random crypto/rand password nobody knows: login is OTP only.
+// random crypto/rand password nobody knows: login is OTP only. It is born
+// verified (#38): otherwise PocketBase's first OTP login verifies it and
+// rotates tokenKey, closing earlier sessions (e.g. an emergency link's).
 func NewUser(app core.App, email, name string) (*core.Record, error) {
 	users, err := app.FindCachedCollectionByNameOrId("users")
 	if err != nil {
@@ -34,6 +36,7 @@ func NewUser(app core.App, email, name string) (*core.Record, error) {
 	u.SetEmail(NormalizeEmail(email))
 	u.Set("name", strings.TrimSpace(name))
 	u.SetRandomPassword()
+	u.SetVerified(true)
 	return u, nil
 }
 
