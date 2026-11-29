@@ -188,7 +188,7 @@ func registerAuthHooks(app core.App) {
 		se.Router.Bind(&hook.Handler[*core.RequestEvent]{
 			Id:       "hubUserRateLimit",
 			Priority: apis.DefaultRateLimitMiddlewarePriority + 1,
-			Func:     limitHubPerUser,
+			Func:     limitPerUser,
 		})
 		se.Router.BindFunc(guardOTPAttempts)
 		return se.Next()
