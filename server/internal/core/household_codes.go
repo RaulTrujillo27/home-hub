@@ -14,6 +14,8 @@ import (
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/types"
+
+	"github.com/raultrujillo27/home-hub/server/internal/core/activity"
 )
 
 // Household creation codes (ARCHITECTURE §3.4, path B). Only the sha256 of a
@@ -151,7 +153,8 @@ func codeStatus(r *core.Record) string {
 
 // Join redeems a household creation code: in one transaction it finds or
 // creates the account (an existing one is not modified), creates the household
-// with that account as owner and marks the code as used. It returns nothing
+// with that account as owner, marks the code as used and records the
+// "household_created" activity event. It returns nothing
 // about the account, so callers cannot tell whether the email already existed.
 func Join(app core.App, in JoinInput) error {
 	email, name, err := validateAccount(in.Email, in.Name)
@@ -195,7 +198,11 @@ func Join(app core.App, in JoinInput) error {
 		if err := tx.Save(m); err != nil {
 			return err
 		}
-		return claimCode(tx, c.Id, u.Id, h.Id)
+		if err := claimCode(tx, c.Id, u.Id, h.Id); err != nil {
+			return err
+		}
+		return activity.Record(tx, h.Id, u.Id, "", "household_created",
+			activity.Ref{Collection: "households", ID: h.Id}, "Ha creado la casa")
 	})
 }
 
