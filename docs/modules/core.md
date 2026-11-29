@@ -88,6 +88,8 @@ Playwright levanta solo una pila desechable en puertos propios (no choca con `np
 
 Los datos se siembran con la propia app (el admin entra con su código desde Mailpit y crea casas y códigos en `/admin`), nunca tocando la base de datos. Las pruebas van en serie y cada persona entra una sola vez, porque el servidor limita los códigos por IP; por eso no hay reintentos. La configuración está en `web/playwright.config.ts` y el arranque de servidores en `web/e2e/launch.mjs`.
 
+En GitHub Actions corre como workflow `E2E` (`.github/workflows/e2e.yml`) en cada PR y en `main`, en Ubuntu. No es un check obligatorio; si falla, el informe HTML se sube como artefacto `playwright-report` (3 días).
+
 Si falla por «no se pudo borrar … home-hub-e2e», queda un servidor e2e anterior en marcha: ciérralo y repite.
 
 ## Instalar la app (PWA)

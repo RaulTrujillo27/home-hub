@@ -12,7 +12,7 @@ export default defineConfig({
   workers: 1,
   retries: 0, // a retry would spend more OTP emails and hit the per-IP rate limit
   timeout: 60_000,
-  reporter: process.env.CI ? 'line' : 'list',
+  reporter: process.env.CI ? [['line'], ['html', { open: 'never' }]] : 'list',
   use: { baseURL: WEB_URL, trace: 'retain-on-failure' },
   projects: [{ name: 'chromium', use: { ...devices['Pixel 5'], browserName: 'chromium' } }],
   webServer: [
