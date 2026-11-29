@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-const goOnWindows = "C:\Program Files\Go\bin\go.exe";
+const goOnWindows = join("C:\\Program Files", "Go", "bin", "go.exe");
 const go = process.platform === "win32" && existsSync(goOnWindows) ? goOnWindows : "go";
 
 const child = spawn(go, ["run", "./cmd/hub", "serve", "--http=127.0.0.1:8090"], {
