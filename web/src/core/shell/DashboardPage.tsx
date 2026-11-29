@@ -7,6 +7,7 @@ import { ErrorState } from '../../ui/ErrorState'
 import { Skeleton } from '../../ui/Skeleton'
 import { ActivityFeed } from '../activity/ActivityFeed'
 import { expectedMessage } from '../auth/errors'
+import { InstallNotice } from '../pwa/InstallNotice'
 import { useHousehold, useMembership } from '../households/hooks'
 import { activeModules, householdModulesQuery } from './modules'
 import { WidgetBoundary } from './WidgetBoundary'
@@ -23,6 +24,7 @@ export function DashboardPage() {
   return (
     <main className="mx-auto flex max-w-md flex-col gap-6 px-4 py-6">
       <h1 className="text-3xl font-bold tracking-tight">Panel</h1>
+      <InstallNotice />
       <Widgets householdId={householdId} />
       <section aria-labelledby="activity-title" className="flex flex-col gap-3">
         <h2 id="activity-title" className="text-lg font-semibold">Actividad</h2>

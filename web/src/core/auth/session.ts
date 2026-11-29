@@ -78,14 +78,29 @@ async function clearCaches() {
   await Promise.allSettled(keys.filter((k) => !k.startsWith(SHELL_CACHE_PREFIX)).map((k) => caches.delete(k)))
 }
 
+/** App keys in localStorage: 'hub.device.*' are device preferences and survive logout. */
+const APP_KEY_PREFIX = 'hub.'
+const DEVICE_KEY_PREFIX = 'hub.device.'
+
+/** Drops what the session left in localStorage (e.g. the last household id). */
+function clearSessionStorage() {
+  try {
+    const keys = Object.keys(localStorage).filter((k) => k.startsWith(APP_KEY_PREFIX) && !k.startsWith(DEVICE_KEY_PREFIX))
+    for (const k of keys) localStorage.removeItem(k)
+  } catch {
+    // storage unavailable: nothing was saved there
+  }
+}
+
 /**
  * Central logout: drops the token and every trace of user data on this device
- * (query cache, IndexedDB/Dexie, service-worker data caches). Tolerates any of
+ * (query cache, app keys in localStorage, IndexedDB/Dexie, service-worker data caches). Tolerates any of
  * those stores being absent or failing.
  */
 export async function logout(): Promise<void> {
   pb.authStore.clear()
   queryClient.clear()
+  clearSessionStorage()
   await Promise.allSettled([clearIndexedDb(), clearCaches()])
 }
 

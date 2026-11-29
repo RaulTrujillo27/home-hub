@@ -7,6 +7,7 @@ import { Field } from '../../ui/form'
 import { ErrorState } from '../../ui/ErrorState'
 import { Skeleton } from '../../ui/Skeleton'
 import { expectedMessage, isUnexpected } from '../auth/errors'
+import { InstallGuide } from '../pwa/InstallGuide'
 import { useSession } from '../auth/session'
 import { formatBirthday, householdQuery, keys, memberName, updateHousehold } from './api'
 import type { Household, HouseholdData, Membership } from './api'
@@ -60,6 +61,7 @@ export function HouseholdPage() {
         {canManage && <AddMemberForm householdId={householdId} />}
       </section>
       {canManage && <ModulesSettings householdId={householdId} />}
+      <InstallGuide />
     </main>
   )
 }

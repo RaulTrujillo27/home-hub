@@ -8,6 +8,7 @@ Este fichero se carga en cada sesión. La documentación de referencia está en 
 | `docs/ARCHITECTURE.md` | Diseño técnico (auth, invitaciones, aislamiento, offline, push, móvil, despliegue) y plan por hitos |
 | `docs/WORKFLOW.md` | Issues, agentes y comandos. **Obligatorio antes de trabajar en una issue** |
 | `docs/modules/core.md` | Núcleo: decisión de reglas, variables de entorno, enlace de acceso de emergencia, e2e |
+| `docs/modules/README.md` | Cómo crear un módulo (guía, checklist y tests obligatorios) |
 | `docs/BOOTSTRAP.md` | Solo al inicializar el repositorio |
 
 **Sin `server/` ni `web/`: estás en bootstrap; lee `docs/BOOTSTRAP.md` y no implementes producto todavía.**
