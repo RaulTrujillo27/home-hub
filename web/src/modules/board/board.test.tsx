@@ -150,12 +150,20 @@ describe('pantalla del tablón', () => {
 
   it('fijar una nota ajena envía solo {pinned}', async () => {
     signIn(ana)
-    mockHousehold('member', [note('n2', luis, { text: 'De Luis' })])
-    const update = vi.spyOn(notesApi(), 'update').mockResolvedValue(note('n2', luis, { pinned: true }) as never)
+    const notes = [note('n2', luis, { text: 'De Luis' })]
+    mockHousehold('member', notes)
+    // Like the server: the update is what the next list returns.
+    const update = vi.spyOn(notesApi(), 'update').mockImplementation((async (id: string, body: { pinned: boolean }) => {
+      Object.assign(notes[0]!, body)
+      return note(id, luis, { text: 'De Luis', ...body })
+    }) as never)
     renderApp('/h/h1/board')
     await screen.findByText('De Luis')
     fireEvent.click(within(card('De Luis')).getByRole('button', { name: 'Fijar' }))
-    await waitFor(() => expect(update).toHaveBeenCalledWith('n2', { pinned: true }))
+    // Wait for the UI to settle on the pinned note instead of a fixed timeout.
+    expect(await within(card('De Luis')).findByRole('button', { name: 'Desfijar' })).toBeEnabled()
+    expect(update).toHaveBeenCalledTimes(1)
+    expect(update).toHaveBeenCalledWith('n2', { pinned: true })
   })
 
   it('desfijar envía {pinned: false} y un 404 se muestra en la nota', async () => {

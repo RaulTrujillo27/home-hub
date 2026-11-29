@@ -1,19 +1,26 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { UpdateNotice } from './UpdateNotice'
 
-const sw = vi.hoisted(() => ({ needRefresh: false, update: vi.fn(async () => {}) }))
+type RegisterOptions = { onRegisteredSW?: (url: string, registration: ServiceWorkerRegistration | undefined) => void }
+
+const sw = vi.hoisted(() => ({ needRefresh: false, update: vi.fn(async () => {}), options: undefined as unknown }))
 
 vi.mock('virtual:pwa-register/react', () => ({
-  useRegisterSW: () => ({
-    needRefresh: [sw.needRefresh, () => {}],
-    offlineReady: [false, () => {}],
-    updateServiceWorker: sw.update,
-  }),
+  useRegisterSW: (options: unknown) => {
+    sw.options = options
+    return {
+      needRefresh: [sw.needRefresh, () => {}],
+      offlineReady: [false, () => {}],
+      updateServiceWorker: sw.update,
+    }
+  },
 }))
 
 afterEach(() => {
   sw.needRefresh = false
+  sw.options = undefined
   sw.update.mockClear()
+  vi.useRealTimers()
 })
 
 describe('aviso de versión nueva', () => {
@@ -29,5 +36,16 @@ describe('aviso de versión nueva', () => {
     expect(sw.update).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Actualizar' }))
     expect(sw.update).toHaveBeenCalledWith(true)
+  })
+
+  it('si el service worker se registra otra vez no acumula comprobaciones horarias', () => {
+    vi.useFakeTimers()
+    render(<UpdateNotice />)
+    const { onRegisteredSW } = sw.options as RegisterOptions
+    const registration = { update: vi.fn(async () => {}) } as unknown as ServiceWorkerRegistration
+    onRegisteredSW!('/sw.js', registration)
+    onRegisteredSW!('/sw.js', registration)
+    vi.advanceTimersByTime(60 * 60 * 1000)
+    expect(registration.update).toHaveBeenCalledTimes(1)
   })
 })

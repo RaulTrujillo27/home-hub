@@ -1,10 +1,9 @@
 import { useId, useState, type FormEvent } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
 import { Button } from '../../ui/Button'
 import { Field } from '../../ui/form'
 import { expectedMessage, isUnexpected } from '../auth/errors'
-import { addMember, forgetLastHousehold, keys, memberName, removeMember, type Membership } from './api'
+import { addMember, keys, memberName, removeMember, type Membership } from './api'
 
 const hubErrors = { throwOnError: (e: Error) => isUnexpected(e, { hub: true }) }
 const errorCls = 'text-sm font-medium text-red-700'
@@ -58,25 +57,17 @@ function ShareLink({ message, link }: { message?: string; link: string }) {
   )
 }
 
-/** Remove button with an inline, keyboard-usable confirmation step. */
-export function RemoveMember({ member, self }: { member: Membership; self: boolean }) {
+/** Remove button (another member) with an inline, keyboard-usable confirmation step. */
+export function RemoveMember({ member }: { member: Membership }) {
   const qc = useQueryClient()
-  const navigate = useNavigate()
   const errorId = useId()
   const [confirming, setConfirming] = useState(false)
   const name = memberName(member)
   const remove = useMutation({
     mutationFn: () => removeMember(member.household, member.user),
-    onSuccess: async () => {
-      if (!self) {
-        setConfirming(false)
-        return qc.invalidateQueries({ queryKey: keys.members(member.household) })
-      }
-      // The user just left this household: forget it and go back to the selector.
-      forgetLastHousehold(member.household)
-      await navigate({ to: '/', search: { switch: true }, replace: true })
-      qc.removeQueries({ queryKey: keys.household(member.household) })
-      return qc.invalidateQueries({ queryKey: ['me'] })
+    onSuccess: () => {
+      setConfirming(false)
+      return qc.invalidateQueries({ queryKey: keys.members(member.household) })
     },
     ...hubErrors,
   })
@@ -91,9 +82,7 @@ export function RemoveMember({ member, self }: { member: Membership; self: boole
   }
   return (
     <div role="group" aria-label={`Confirmar quitar a ${name}`} className="flex flex-col gap-2">
-      <p className="text-sm">
-        {self ? `¿Quitar a ${name} de la casa? Dejarás de tener acceso a ella.` : `¿Quitar a ${name} de la casa? Su cuenta no se borra.`}
-      </p>
+      <p className="text-sm">{`¿Quitar a ${name} de la casa? Su cuenta no se borra.`}</p>
       {error && <p id={errorId} role="alert" className={errorCls}>{error}</p>}
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => remove.mutate()} disabled={remove.isPending} aria-describedby={error ? errorId : undefined}>

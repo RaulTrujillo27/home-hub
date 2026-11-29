@@ -12,6 +12,7 @@ import { useSession } from '../auth/session'
 import { formatBirthday, householdQuery, keys, memberName, updateHousehold } from './api'
 import type { Household, HouseholdData, Membership } from './api'
 import { useMembership } from './hooks'
+import { LeaveSection } from './LeaveSection'
 import { AddMemberForm, RemoveMember } from './MembersAdmin'
 import { ModulesSettings } from './ModulesSettings'
 import { TimeZoneField } from './TimeZoneField'
@@ -24,7 +25,7 @@ export function HouseholdPage() {
   const { householdId } = route.useParams()
   const user = useSession()!
   const household = useQuery(householdQuery(householdId)).data!
-  const { members, canManage } = useMembership(householdId)
+  const { members, mine, canManage } = useMembership(householdId)
   const [editing, setEditing] = useState(false)
   const data = [['Nombre', household.name], ['Icono', household.icon || '—'], ['Zona horaria', household.timezone], ['Moneda', household.currency]]
 
@@ -62,6 +63,7 @@ export function HouseholdPage() {
       </section>
       {canManage && <ModulesSettings householdId={householdId} />}
       <InstallGuide />
+      {mine && <LeaveSection householdId={householdId} householdName={household.name} />}
     </main>
   )
 }
@@ -91,7 +93,7 @@ function MemberCard({ member: m, self, canManage }: { member: Membership; self: 
             ) : null,
           )}
         </dl>
-        {canManage && <RemoveMember member={m} self={self} />}
+        {canManage && !self && <RemoveMember member={m} />}
       </div>
     </li>
   )

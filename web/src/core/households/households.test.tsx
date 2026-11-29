@@ -286,25 +286,51 @@ describe('gestión de miembros', () => {
     expect(send).toHaveBeenCalledWith('/api/hub/households/h1/members/u2', { method: 'DELETE' })
   })
 
-  it('muestra en línea el error al quitar (único owner)', async () => {
+  it('el owner no se quita desde su tarjeta: para eso está «Salir de la casa»', async () => {
     signIn(anaRecord)
-    mockApi({ members: [owner()] })
-    mockHubSend({}, apiError(400, 'No puedes salir: eres el único owner de la casa'))
+    mockApi({ members: [owner(), mem('m2', luis, casaA)] })
     renderApp('/h/h1/casa')
-    fireEvent.click(await screen.findByRole('button', { name: 'Quitar a Ana' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Sí, quitar' }))
-    expect(await screen.findByText('No puedes salir: eres el único owner de la casa')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Quitar a Luis' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Quitar a Ana' })).not.toBeInTheDocument()
   })
+})
 
-  it('al quitarse a sí mismo vuelve al selector', async () => {
+describe('salir de la casa', () => {
+  it('un miembro normal sale tras confirmar y vuelve al selector', async () => {
     localStorage.setItem(LAST, 'h1')
     signIn(anaRecord)
-    mockApi({ mine: [casaA, casaB], members: [owner(), mem('m2', luis, casaA, { role: 'owner' })] })
-    mockHubSend({}, undefined)
+    mockApi({ mine: [casaA, casaB], members: [mem('m1', ana, casaA), mem('m2', luis, casaA, { role: 'owner' })] })
+    const send = mockHubSend({}, undefined)
     const router = renderApp('/h/h1/casa')
-    fireEvent.click(await screen.findByRole('button', { name: 'Quitar a Ana' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Sí, quitar' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Salir de la casa' }))
+    const dialog = screen.getByRole('dialog', { name: '¿Salir de Casa Pérez?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(hubCalls(send)).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Salir de la casa' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Sí, salir' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+    expect(send).toHaveBeenCalledWith('/api/hub/households/h1/members/u1', { method: 'DELETE' })
     expect(localStorage.getItem(LAST)).toBeNull()
+  })
+
+  it('el único owner ve en línea el motivo y sigue en la casa', async () => {
+    signIn(anaRecord)
+    mockApi({ members: [mem('m1', ana, casaA, { role: 'owner' })] })
+    mockHubSend({}, apiError(400, 'Eres el único propietario de la casa: nombra a otro propietario antes de salir'))
+    const router = renderApp('/h/h1/casa')
+    fireEvent.click(await screen.findByRole('button', { name: 'Salir de la casa' }))
+    const dialog = screen.getByRole('dialog', { name: '¿Salir de Casa Pérez?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Sí, salir' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Eres el único propietario de la casa: nombra a otro propietario antes de salir')
+    expect(router.state.location.pathname).toBe('/h/h1/casa')
+  })
+
+  it('el admin de plataforma que no es miembro no ve «Salir de la casa»', async () => {
+    signIn({ ...anaRecord, platform_role: 'admin' })
+    mockApi({ members: [mem('m2', luis, casaA, { role: 'owner' })] })
+    renderApp('/h/h1/casa')
+    await screen.findByText('Luis')
+    expect(screen.queryByRole('button', { name: 'Salir de la casa' })).not.toBeInTheDocument()
   })
 })
