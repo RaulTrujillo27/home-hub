@@ -5,7 +5,8 @@ El núcleo no es un módulo enchufable: siempre está activo y da identidad, cas
 ## Qué incluye
 
 - **Login sin contraseña**: email + código de 6 dígitos por correo (OTP de PocketBase), con topes por usuario además del rate limit por IP ([§3.1](../ARCHITECTURE.md#31-cuentas-y-sesión)).
-- **Límite de peticiones de `/api/hub/*`**: 30 por minuto. Con sesión, el límite es **por persona** (una familia en la misma wifi no lo comparte); las rutas anónimas (`/api/hub/join`, `/api/hub/access`, y cualquier petición sin sesión) siguen limitadas **por IP**, también si se llaman con sesión. El código OTP mantiene sus propios límites por IP.
+- **Límite de peticiones de `/api/hub/*`**: 30 por minuto. Con sesión, el límite es **por persona** (una familia en la misma wifi no lo comparte), también para la sesión de superusuario; las rutas anónimas (`/api/hub/join`, `/api/hub/access`, y cualquier petición sin sesión) siguen limitadas **por IP**, también si se llaman con sesión. El código OTP mantiene sus propios límites por IP.
+- **Límite de peticiones de `/api/m/*`** (rutas propias de los módulos): 120 por minuto **por persona** con sesión, aparte del de `/api/hub/*`. Sin sesión se aplica el límite por IP de PocketBase.
 - **Camino A**: el admin de plataforma (o el owner) añade miembros por email; reciben un correo de bienvenida ([§3.3](../ARCHITECTURE.md#33-camino-a--el-admin-u-owner-añade-miembros-por-email)).
 - **Camino B**: el admin genera un código de un solo uso (`/join#<código>`) con el que alguien crea su propia casa y queda como owner ([§3.4](../ARCHITECTURE.md#34-camino-b--código-de-creación-de-casa)).
 - **Enlace de acceso de emergencia** para cuando el correo no llega ([§3.5](../ARCHITECTURE.md#35-enlace-de-acceso-de-emergencia-si-el-correo-no-llega)); ver más abajo cómo usarlo.
@@ -21,7 +22,7 @@ Las altas, bajas y cambios de rol nunca pasan por las reglas genéricas: van por
 
 ## Variables de entorno
 
-Se leen del entorno del proceso (en desarrollo, `npm run dev` carga `.env`; en Docker, `env_file`). Plantilla: [`.env.example`](../../.env.example). Los valores SMTP y de copias nunca se guardan en la base de datos: se aplican en memoria al arrancar y se quitan de cualquier guardado de ajustes (panel o migraciones). Un valor no válido impide arrancar con un mensaje en español que nombra la variable, nunca su valor. Producción: [`deploy/README.md`](../../deploy/README.md).
+Se leen del entorno del proceso (en desarrollo, `npm run dev` carga `.env`; en Docker, `env_file`). Plantilla: [`.env.example`](../../.env.example). Los valores SMTP y de copias nunca se guardan en la base de datos: se aplican en memoria al arrancar y se quitan de cualquier guardado de ajustes (panel o migraciones). Un valor no válido impide arrancar con un mensaje en español que nombra la variable, nunca su valor. Producción: [`deploy/README.md`](../../deploy/README.md). La dirección de escucha no es una variable: se pasa con `serve --http=…` (el `Dockerfile` usa `0.0.0.0:8090` y `npm run dev`, `127.0.0.1:8090`).
 
 | Variable | Obligatoria | Por defecto | Para qué sirve |
 |---|---|---|---|
@@ -34,7 +35,6 @@ Se leen del entorno del proceso (en desarrollo, `npm run dev` carga `.env`; en D
 | `SMTP_PASSWORD` | Según proveedor | vacío | Contraseña SMTP. Solo en memoria. |
 | `SMTP_SENDER` | Sí, si hay `SMTP_HOST` | — | Remitente, `Nombre <email>` o solo el email. Si no es válido, el servidor no arranca. |
 | `SMTP_TLS` | No | vacío (`false`) | `true` = TLS implícito (puerto 465). Vacío: STARTTLS solo si el servidor lo ofrece; solo aceptable en local. |
-| `HUB_HTTP_ADDR` | — | — | Hoy **no la lee** el servidor: la dirección se pasa con `serve --http=…` (el `Dockerfile` usa `0.0.0.0:8090` y `npm run dev`, `127.0.0.1:8090`). |
 | `HUB_TRUSTED_PROXY_HEADER` | En producción | vacío (no se confía en ninguna cabecera) | Cabecera cuya IP **más a la derecha** es la del cliente (la que añade el proxy). `deploy/compose.yaml` fija `X-Forwarded-For` (Tailscale). Vacío en desarrollo: con ella puesta y sin proxy delante, cualquiera podría elegir su IP. |
 | `HUB_BACKUP_CRON` | No | vacío (sin copias automáticas); `compose.yaml` usa `30 1 * * *` | Cron de la copia automática, en UTC (01:30 UTC = 02:30/03:30 en Madrid). |
 | `HUB_BACKUP_MAX_KEEP` | No | `14` | Copias automáticas que se conservan (1–1000). |

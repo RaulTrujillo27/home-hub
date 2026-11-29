@@ -20,5 +20,6 @@ func Register(app core.App) error {
 	registerAccessLinkRoutes(app)
 	registerAdminRoutes(app)
 	registerPrivateAdminGuard(app)
+	registerInstallerGuard(app)
 	return nil
 }

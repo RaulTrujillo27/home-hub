@@ -66,3 +66,17 @@ func TestHubRateLimitAnonymousPerIP(t *testing.T) {
 	}
 	hubCall(t, factory, "access over the IP limit", http.MethodPost, "/api/hub/access", map[string]any{"token": "bad"}, nil, "10.0.9.3", 429, tooMany)
 }
+
+// TestHubRateLimitSuperuser covers #65: a superuser session (any auth record,
+// not only users) also counts against the per-person /api/hub/ limit.
+func TestHubRateLimitSuperuser(t *testing.T) {
+	w, suToken := newAdminWorld(t)
+	factory := sharedApp(t, w)
+	const ip = "10.0.10.1"
+	su := map[string]string{"Authorization": suToken}
+	for i := 1; i <= 30; i++ {
+		hubCall(t, factory, fmt.Sprintf("superuser %d", i), http.MethodGet, adminUsersURL, nil, su, ip, 401, `"data":{}`)
+	}
+	hubCall(t, factory, "superuser over the limit", http.MethodGet, adminUsersURL, nil, su, ip, 429, tooMany)
+	hubCall(t, factory, "a user on the same IP is not", http.MethodGet, householdsURL+"/"+coretest.HouseA+"/modules", nil, w.Auth(coretest.Alice), ip, 200, `"items"`)
+}
