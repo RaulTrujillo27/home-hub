@@ -18,8 +18,12 @@ const (
 	hubUserWindow      = 60 * time.Second
 )
 
-// anonymousHubRoutes are limited per IP even with a session.
-var anonymousHubRoutes = map[string]bool{"/api/hub/join": true, "/api/hub/access": true}
+// isAnonymousHubRoute: routes limited per IP even with a session. The single
+// source of truth is the list of per-IP rules the migration installs
+// (anonymousHubRateLimits in migrations_rate_limits.go), so both cannot drift.
+func isAnonymousHubRoute(path string) bool {
+	return hasRateLimitLabel(anonymousHubRateLimits, path)
+}
 
 // userHits is kept in app.Store(), shared by all requests of an app.
 type userHits struct {
@@ -28,11 +32,12 @@ type userHits struct {
 }
 
 // limitHubPerUser is a global middleware that runs after the session is
-// loaded. It honours the global "rate limits enabled" setting.
+// loaded. It honours the global "rate limits enabled" setting. Any auth
+// record counts (users and superusers, #65), keyed by collection and id.
 func limitHubPerUser(e *core.RequestEvent) error {
 	path := e.Request.URL.Path
-	if !strings.HasPrefix(path, "/api/hub/") || anonymousHubRoutes[path] ||
-		e.Auth == nil || e.Auth.Collection().Name != "users" || !e.App.Settings().RateLimits.Enabled {
+	if !strings.HasPrefix(path, "/api/hub/") || isAnonymousHubRoute(path) ||
+		e.Auth == nil || !e.App.Settings().RateLimits.Enabled {
 		return e.Next()
 	}
 	h := e.App.Store().GetOrSet("hubUserRateLimit", func() any {
@@ -45,7 +50,7 @@ func limitHubPerUser(e *core.RequestEvent) error {
 			delete(h.hits, k)
 		}
 	}
-	n := bump(h.hits, e.Auth.Id, now)
+	n := bump(h.hits, e.Auth.Collection().Id+"/"+e.Auth.Id, now)
 	h.mu.Unlock()
 	if n > hubUserMaxRequests {
 		return apis.NewTooManyRequestsError(rateLimitMessage, nil)
