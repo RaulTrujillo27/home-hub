@@ -1,0 +1,12 @@
+[Unit]
+Description=Hub Familiar: actualizar a la última versión publicada (si hay copia reciente)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+ConditionPathExists=/opt/hub/.env
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/hub
+ExecStart=/opt/hub/update.sh
+TimeoutStartSec=900

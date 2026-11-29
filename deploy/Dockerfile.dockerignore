@@ -1,0 +1,18 @@
+# Contexto de "docker build -f deploy/Dockerfile ." (BuildKit usa este fichero
+# en lugar de un .dockerignore en la raíz). Solo entra lo que la imagen
+# necesita; nunca secretos ni datos.
+**
+!server/
+!web/
+server/bin/
+server/pb_data/
+server/internal/webui/dist/*
+!server/internal/webui/dist/.gitkeep
+web/node_modules/
+web/dist/
+web/test-results/
+web/playwright-report/
+**/.env
+**/.env.*
+**/pb_data/
+**/*.test

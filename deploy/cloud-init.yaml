@@ -1,0 +1,53 @@
+#cloud-config
+# Preparación de la VM para Hub Familiar (Ubuntu 24.04; Oracle Cloud Ampere
+# o cualquier VPS). Se pega en "Initialization script" al crear la instancia.
+# No contiene secretos: el .env se copia después (deploy/README.md, guía G).
+#
+# Hace: actualizaciones de seguridad automáticas (con reinicio a las 04:30
+# UTC si hacen falta), Docker con rotación de logs, Tailscale (sin conectar),
+# cortafuegos (solo SSH de entrada) y deploy/vm/install.sh, que deja
+# /opt/hub, el servicio systemd "hub" y el temporizador de actualización.
+package_update: true
+package_upgrade: true
+packages:
+  - ca-certificates
+  - curl
+  - git
+  - unattended-upgrades
+
+write_files:
+  - path: /etc/docker/daemon.json
+    content: |
+      {
+        "log-driver": "json-file",
+        "log-opts": { "max-size": "10m", "max-file": "3" },
+        "live-restore": true
+      }
+  - path: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+  - path: /etc/apt/apt.conf.d/52hub-unattended-upgrades
+    content: |
+      Unattended-Upgrade::Origins-Pattern {
+        "origin=Docker";
+        "origin=Tailscale";
+      };
+      Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "04:30";
+
+runcmd:
+  - install -m 0755 -d /etc/apt/keyrings
+  - curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  - sh -c '. /etc/os-release && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $VERSION_CODENAME stable" > /etc/apt/sources.list.d/docker.list'
+  - sh -c '. /etc/os-release && curl -fsSL "https://pkgs.tailscale.com/stable/ubuntu/$VERSION_CODENAME.noarmor.gpg" -o /usr/share/keyrings/tailscale-archive-keyring.gpg && curl -fsSL "https://pkgs.tailscale.com/stable/ubuntu/$VERSION_CODENAME.tailscale-keyring.list" -o /etc/apt/sources.list.d/tailscale.list'
+  - apt-get update
+  - DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin tailscale
+  - systemctl enable --now docker
+  # Cortafuegos: no se abre ningún puerto de entrada salvo SSH (Funnel es
+  # saliente). Las imágenes Ubuntu de Oracle ya traen iptables con solo SSH
+  # (/etc/iptables/rules.v4) y no se tocan; en otro VPS se activa ufw.
+  - sh -c 'if [ -f /etc/iptables/rules.v4 ]; then echo "cortafuegos de la imagen (solo SSH)"; else DEBIAN_FRONTEND=noninteractive apt-get install -y ufw && ufw default deny incoming && ufw default allow outgoing && ufw allow OpenSSH && ufw --force enable; fi'
+  - git clone --depth 1 --branch main https://github.com/RaulTrujillo27/home-hub.git /opt/hub-src
+  - sh /opt/hub-src/deploy/vm/install.sh

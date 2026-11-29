@@ -1,0 +1,12 @@
+# Cada noche, 30 min después de la copia automática (HUB_BACKUP_CRON
+# "30 1 * * *" en UTC). update.sh solo actualiza si esa copia salió bien y
+# tiene menos de 1 h. Las horas van en UTC: 02:00 UTC = 03:00/04:00 en Madrid.
+[Unit]
+Description=Hub Familiar: actualización nocturna tras la copia de seguridad
+
+[Timer]
+OnCalendar=*-*-* 02:00:00 UTC
+Persistent=false
+
+[Install]
+WantedBy=timers.target
