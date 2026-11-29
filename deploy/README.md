@@ -24,6 +24,7 @@ graph LR
 | `Dockerfile` | Imagen multi-arquitectura (`linux/arm64` + `linux/amd64`), sin shell, usuario sin privilegios, web embebida y comprobación de salud con el propio binario. |
 | `compose.yaml` | Producción: `hub` + `tailscale`. El hub solo publica `127.0.0.1:8090` (consola de la VM), nunca en la IP pública. |
 | `tailscale/serve.json` | Funnel declarado en fichero: HTTPS 443 → `http://hub:8090`. |
+| `tailscale.env.example` | Plantilla de `/opt/hub/tailscale.env` con `TS_AUTHKEY`: solo la lee el contenedor `tailscale` y se borra tras el primer arranque. |
 | `cloud-init.yaml` | Script de inicialización de la VM (se pega al crearla). |
 | `vm/` | `install.sh` (coloca todo en `/opt/hub`), servicio `hub`, temporizador y `update.sh`. |
 | `scripts/` | Comprobaciones que ejecuta la CI (compose e imagen). |
@@ -48,7 +49,7 @@ La cuenta se queda por ahora en el **nivel gratuito**. Oracle puede parar instan
 ### B. Tailscale (la dirección https), unos 10 min
 1. Entra en tailscale.com y crea la cuenta (con Google, Microsoft o GitHub). Plan Personal, gratis.
 2. Admin console, DNS: activa **MagicDNS** y **HTTPS Certificates**.
-3. Settings, Keys, "Generate auth key": **no reutilizable**, caducidad 90 días, sin etiquetas. Pégala en la plantilla como `TS_AUTHKEY`. (Claude conectará la propia VM al tailnet para el SSH privado con un enlace de inicio de sesión que tú abres.)
+3. Settings, Keys, "Generate auth key": **no reutilizable**, caducidad 90 días, sin etiquetas. Pégala en la plantilla de Tailscale (copia de `deploy/tailscale.env.example`, aparte de la del `.env`) como `TS_AUTHKEY`. (Claude conectará la propia VM al tailnet para el SSH privado con un enlace de inicio de sesión que tú abres.)
 4. Mira el nombre de tu tailnet (Admin console, DNS; termina en `.ts.net`). La dirección será `https://<TS_HOSTNAME>.<tailnet>.ts.net` (`TS_HOSTNAME`, por defecto `hub`). Si quieres otro nombre de tailnet, cámbialo **antes** de dar la dirección a la familia: cambiarla después obliga a reinstalar la app en los móviles.
 5. Funnel tiene que estar permitido en la política de acceso (Access controls). En tailnets nuevos ya viene (`nodeAttrs` con `"attr": ["funnel"]` para `autogroup:member`); si no, Claude te dirá qué añadir.
 
@@ -74,10 +75,10 @@ Cuando termines A–F, dile a Claude "plantilla rellenada".
 
 ## G. Puesta en marcha (lo hace Claude por SSH)
 1. cloud-init ya dejó Docker, Tailscale (sin conectar), actualizaciones automáticas de seguridad, el cortafuegos (solo SSH de entrada; Funnel es saliente), `/opt/hub`, el servicio `hub` y el temporizador `hub-update.timer`. Comprobar: `cloud-init status --wait` y `systemctl status hub-update.timer`.
-2. Copiar la plantilla a `/opt/hub/.env` sin mostrarla (`scp` y `chmod 600`). Debe tener `HUB_PUBLIC_URL=https://<TS_HOSTNAME>.<tailnet>.ts.net`, `HUB_ADMIN_EMAIL`, `SMTP_*`, `S3_*`, `TS_AUTHKEY`, `TS_HOSTNAME` y, si se usa, `HUB_BACKUP_PING_URL`. Plantilla: `.env.example`.
+2. Copiar la plantilla a `/opt/hub/.env` sin mostrarla (`scp` y `chmod 600`). Debe tener `HUB_PUBLIC_URL=https://<TS_HOSTNAME>.<tailnet>.ts.net`, `HUB_ADMIN_EMAIL`, `SMTP_*`, `S3_*` (`S3_ENDPOINT` con `https://`), `TS_HOSTNAME` y, si se usa, `HUB_BACKUP_PING_URL` (`https://`). Plantilla: `.env.example`. Copiar aparte la de Tailscale a `/opt/hub/tailscale.env` (también `chmod 600`): `TS_AUTHKEY` solo la recibe el contenedor `tailscale`, nunca el hub.
 3. Arrancar: `sudo systemctl start hub`. Comprobar `docker compose -f /opt/hub/compose.yaml ps` (los dos `healthy`). Si una variable está mal, el hub no arranca y el log dice cuál en español, sin mostrar su valor.
 4. Crear el superusuario del panel técnico (solo por consola): `sudo docker compose -f /opt/hub/compose.yaml exec hub /app/hub superuser upsert <email> <contraseña-larga>`.
-5. Borrar `TS_AUTHKEY` de `/opt/hub/.env` (ya no hace falta: el estado de Tailscale queda en su volumen).
+5. Borrar `/opt/hub/tailscale.env` (`sudo rm`; ya no hace falta: el estado de Tailscale queda en su volumen y el compose arranca sin él).
 6. Conectar la VM al tailnet para el SSH privado (`sudo tailscale up --ssh`) y, cuando funcione, cerrar el SSH público en la "Security List" de Oracle.
 7. Probar en el móvil con datos (no wifi): abrir la dirección, entrar con código, instalar la PWA.
 
@@ -113,10 +114,12 @@ Los ajustes de correo y de copias **no se cambian en el panel**: se leen siempre
 
 ### Publicar una versión nueva
 1. Tú dices "publica". Claude crea el tag `vX.Y.Z` en `main` y lo sube.
-2. GitHub Actions (`.github/workflows/release.yml`) pasa el gate completo, prueba la imagen y la publica en `ghcr.io/raultrujillo27/home-hub` con las etiquetas `X.Y.Z` y `stable`.
+2. GitHub Actions (`.github/workflows/release.yml`) comprueba que el commit del tag está en `main` (si no, no publica nada), pasa el gate completo, prueba la imagen y la publica en `ghcr.io/raultrujillo27/home-hub` con las etiquetas `X.Y.Z` y `stable`.
 3. Esa noche, a las **02:00 UTC** (30 min después de la copia), `hub-update.timer` descarga `stable` y la aplica **solo si hay una copia correcta de menos de 1 h**; si no, no actualiza y queda registrado (`journalctl -u hub-update`). Si la versión nueva no llega a `healthy`, el temporizador falla y UptimeRobot avisa.
 
 La VM nunca compila: solo descarga la imagen.
+
+**Protección de tags (una vez, la hace el propietario):** en GitHub, Settings, Rules, Rulesets, "New tag ruleset": objetivo `v*`, "Restrict creations", "Restrict updates" y "Restrict deletions", con bypass solo para ti. Así nadie más puede crear ni mover un tag de versión.
 
 ### Volver atrás
 1. En `/opt/hub/.env`: `HUB_IMAGE_TAG=X.Y.Z` (la versión anterior) y `docker compose up -d`. Mientras esté fijada, la actualización nocturna no cambia de versión.

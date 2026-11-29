@@ -1,6 +1,7 @@
 # Producción: hub + sidecar tailscale con Funnel (HTTPS público en *.ts.net).
-# En la VM vive en /opt/hub junto a .env y tailscale/serve.json
-# (deploy/vm/install.sh los coloca). Guía completa: deploy/README.md.
+# En la VM vive en /opt/hub junto a .env, tailscale.env (solo el primer
+# arranque) y tailscale/serve.json (deploy/vm/install.sh los coloca).
+# Guía completa: deploy/README.md.
 #
 #   docker compose up -d        # arrancar / aplicar cambios
 #   docker compose logs -f hub  # ver logs
@@ -56,9 +57,13 @@ services:
     # Nombre de la máquina en el tailnet: la URL será https://<nombre>.<tailnet>.ts.net
     hostname: ${TS_HOSTNAME:-hub}
     restart: unless-stopped
+    # TS_AUTHKEY va en un fichero aparte que solo lee este servicio (el hub
+    # nunca la ve). Solo hace falta en el primer arranque; después basta el
+    # estado guardado y el fichero se borra (plantilla: tailscale.env.example).
+    env_file:
+      - path: tailscale.env
+        required: false
     environment:
-      # Solo hace falta en el primer arranque; después basta el estado guardado.
-      TS_AUTHKEY: ${TS_AUTHKEY:-}
       TS_STATE_DIR: /var/lib/tailscale
       TS_SERVE_CONFIG: /config/serve.json
       TS_USERSPACE: "true"

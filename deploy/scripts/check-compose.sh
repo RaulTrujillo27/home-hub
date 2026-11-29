@@ -26,5 +26,10 @@ if [ "$(echo "$cfg" | jq '.services.tailscale.ports // [] | length')" != "0" ]; 
   exit 1
 fi
 echo "$cfg" | jq -e '.services.hub.environment.HUB_TRUSTED_PROXY_HEADER == "X-Forwarded-For"' >/dev/null
+# La clave de Tailscale solo la ve el contenedor tailscale.
+if echo "$cfg" | jq -e '.services.hub.environment | has("TS_AUTHKEY")' >/dev/null; then
+  echo "el hub no debe recibir TS_AUTHKEY" >&2
+  exit 1
+fi
 echo "$cfg" | jq -e '.services.hub.image | startswith("ghcr.io/raultrujillo27/home-hub:")' >/dev/null
 echo "compose OK"

@@ -3,7 +3,8 @@
 # Idempotente. Lo ejecuta cloud-init al crear la VM; después, tras cambiar
 # deploy/ en el repo:
 #   sudo git -C /opt/hub-src pull && sudo sh /opt/hub-src/deploy/vm/install.sh
-# Nunca toca /opt/hub/.env (secretos) ni los volúmenes de datos.
+# Nunca toca /opt/hub/.env ni /opt/hub/tailscale.env (secretos, solo ajusta
+# sus permisos) ni los volúmenes de datos.
 set -eu
 
 src=$(cd "$(dirname "$0")/.." && pwd)
@@ -21,6 +22,9 @@ systemctl daemon-reload
 systemctl enable hub.service hub-update.timer
 systemctl start hub-update.timer
 
+if [ -f "$dst/tailscale.env" ]; then
+  chmod 600 "$dst/tailscale.env"
+fi
 if [ -f "$dst/.env" ]; then
   chmod 600 "$dst/.env"
   (cd "$dst" && docker compose up -d --remove-orphans)
