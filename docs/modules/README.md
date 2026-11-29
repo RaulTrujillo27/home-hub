@@ -19,7 +19,7 @@ Regla de oro: **ningún módulo importa código interno de otro**. Si necesitas 
 
 ## 2. Frontend (`web/src/modules/<id>/`)
 
-1. **Manifiesto** `module.ts`: exporta un `HubModule` (tipo en `web/src/modules/contract.ts`) con `id` (igual que el del servidor), `name`, `icon` (emoji), `description`, `dependencies`, `routes`, `Widget?` y `navOrder`. Ver `board/module.ts`.
+1. **Manifiesto** `module.ts`: exporta un `HubModule` (tipo en `web/src/modules/contract.ts`) con `id` (igual que el del servidor), `name`, `icon` (emoji), `description`, `dependencies`, `routes`, `Widget?`, `pendingChanges?` (solo módulos con datos sin conexión: cuántos cambios del usuario quedan sin enviar en el dispositivo, para avisar antes de cerrar sesión) y `navOrder`. Ver `board/module.ts` y `shopping/module.ts`.
 2. **Rutas**: `routes: (parent) => [createRoute({ getParentRoute: () => parent, path: '/', component: Page })]`. El shell las monta bajo `/h/$householdId/<id>` y solo las renderiza si el módulo está activo en esa casa.
 3. **Widget del panel** (opcional): componente `Widget({ householdId })`; el shell lo pinta dentro de su propio `ErrorBoundary`.
 4. **API** (`api.ts`): usa el SDK `pocketbase` vía `pb` y claves de caché con `moduleKey(householdId, ID, ...)` (siempre bajo la casa, para no mezclar datos al cambiar de casa). Tras una mutación que registre actividad, invalida `activityKey(householdId)`. Errores esperados inline con `expectedMessage`; los inesperados van al `ErrorBoundary`.

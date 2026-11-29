@@ -23,6 +23,12 @@ export type HubModule = {
   routes: (parent: AnyRoute) => AnyRoute[]
   /** Panel card; rendered inside its own error boundary. */
   Widget?: ComponentType<WidgetProps>
+  /**
+   * Changes of `userId` saved on this device and not yet sent (offline
+   * modules). Logout warns before losing them; it then deletes every local
+   * database of the user anyway (IndexedDB is wiped on logout).
+   */
+  pendingChanges?: (userId: string) => Promise<number>
   navOrder: number
 }
 
