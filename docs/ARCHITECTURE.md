@@ -156,6 +156,41 @@ web/src/
 - Con conexión: suscripción realtime a `shopping_items` filtrada por lista → actualiza Dexie.
 - Indicador "pendiente de sincronizar" por ítem y global.
 
+### 7.1 Contrato de sincronización (`POST /api/m/shopping/households/{householdId}/sync`)
+
+Implementado en `server/internal/modules/shopping/sync.go` (#76); detalle del módulo en [`modules/shopping.md`](modules/shopping.md). Los productos solo se escriben por aquí (y por `shopping.Service`); la API genérica de `shopping_items` es de solo lectura.
+
+**Petición:** `{ "ops": [SyncOp] }`, máximo 100 por lote (más → 400; el cliente agrupa y respeta el límite de 120 peticiones/min).
+
+```jsonc
+{ "opId": "k3j…",            // id único de la operación en el cliente: [A-Za-z0-9_-]{8,64}
+  "type": "create" | "update" | "delete",
+  "id": "abc123…",           // id del producto, generado en cliente: [a-z0-9]{15}
+  "baseRev": 4,              // update: última `rev` del producto que vio el cliente
+  "fields": { "name": "Leche", "quantity": 1.5, "unit": "l", "category": "dairy_eggs",
+              "note": "", "checked": true, "list": "<listId>" } }   // create/update; "list" vacío al crear = Súper
+```
+
+**Respuesta 200:** `{ "results": [SyncResult] }`, uno por operación y en el mismo orden:
+
+```jsonc
+{ "opId": "k3j…",
+  "status": "applied" | "already_applied" | "rejected",
+  "reason": "Esa lista no existe en esta casa.",   // si rejected: texto en español para mostrar
+  "ignored": ["checked"],                           // campos no aplicados (desmarcado no visto)
+  "deleted": true, "deletedBy": "<userId>",         // si el producto ya no existe
+  "record": { …estado final del producto… } | null }
+```
+
+**Reglas:**
+- **Idempotencia.** Cada operación se aplica en su propia transacción junto con su registro en `shopping_sync_ops` (único por casa + usuario + `opId`). Reenviar una operación aplicada → `already_applied` con el estado actual, sin efecto. Un `create` con un id que ya existe en la casa → `already_applied` (nunca duplica). Si el lote se corta a medias, lo aplicado queda aplicado y el cliente reenvía el resto.
+- **Último en escribir gana por campo**, en **orden de llegada al servidor** (no se usa el reloj del móvil): cada cambio aplicado sube `rev` y anota en `versions[campo]` la nueva `rev`. Ediciones de campos distintos se combinan; del mismo campo gana la que llega después. Escribir el mismo valor no cuenta como cambio.
+- **Marcado gana sobre desmarcado no visto.** Un `checked: false` se ignora (aparece en `ignored`, el resto de campos sí se aplica) si `versions.checked > baseRev`, es decir, si el cliente no había visto el último marcado. Marcar siempre se aplica; `checked_by`/`checked_at` (UTC) los pone el servidor.
+- **Borrado gana sobre edición (D1).** Una edición de un producto borrado → `rejected` con `deleted: true` y, si se borró por `sync`, `deletedBy` (para que la web avise "Ana borró «leche»"). Un `create` con el id de un producto borrado no lo resucita. Borrar lo que ya no existe es `applied`.
+- **Rechazos por operación**, sin abortar el lote ni bloquear la cola: identificadores inválidos, tipo desconocido, campos desconocidos o de servidor (`household`, `added_by`, `source`, `checked_by`, `rev`…), valores fuera de rango, lista de otra casa, id de producto de otra casa (se responde como inexistente, sin revelar nada) u operación sin cambios. El cliente saca de la cola la operación rechazada y muestra el motivo. Los rechazos no se registran: reenviarlos da el mismo resultado.
+- **Errores de petición completa:** 401/403 de `modules.Routes` (sesión, membership, módulo desactivado: el cliente borra los datos locales de esa casa), 400 por cuerpo inválido o más de 100 operaciones. Un error inesperado (500) deja aplicadas las operaciones anteriores; reenviar es seguro.
+- **Realtime:** cada cambio aplicado emite el evento de PocketBase de `shopping_items`, filtrado por la regla de lista (solo miembros de la casa con el módulo activo).
+
 ## 8. Notificaciones push
 
 1. **Web Push (E8):** claves VAPID en `.env`, `push_subscriptions` por usuario y dispositivo, preferencias por módulo. Envío desde Go; las suscripciones caducadas (410) se borran. En iOS funciona solo con la PWA instalada (iOS ≥ 16.4).
