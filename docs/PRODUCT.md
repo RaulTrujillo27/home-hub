@@ -93,11 +93,16 @@ Documentación: `docs/modules/<id>.md` (qué hace, colecciones, reglas, rutas, d
 ## 7. Módulos del MVP
 
 ### 7.1 `shopping` — Lista de la compra
-- Varias listas por casa (por defecto "Súper"). Ítem: nombre, cantidad, unidad, categoría/pasillo, nota, añadido por, marcado por/cuándo, origen (manual / receta X).
-- Tiempo real (suscripciones de PocketBase) cuando hay conexión.
-- **Offline-first**: lectura desde IndexedDB; cambios a una cola (outbox) con IDs generados en cliente → operaciones idempotentes; sincroniza al recuperar red. Conflictos: último en escribir gana por campo; "marcado" gana sobre "desmarcado" si ambos ocurrieron offline. Indicador visible de "pendiente de sincronizar".
-- Autocompletado con el histórico de la casa; ordenación por categoría personalizable; "vaciar marcados".
-- Widget: nº de pendientes + acceso rápido para añadir.
+Construido en E4 (#6); detalle en [`modules/shopping.md`](modules/shopping.md).
+- Varias listas por casa: siempre existe "Súper" (se renombra, no se borra) y se pueden crear más (Farmacia, Bricolaje…); borrar una lista borra sus productos tras confirmar. Cualquier miembro puede hacerlo todo.
+- Producto: nombre, cantidad y unidad opcionales (cantidad con decimales; unidad con sugerencias o texto libre), categoría de una lista fija de 10 que cada casa ordena como su súper, nota, añadido por, marcado por y cuándo (hora de la casa), origen (manual o receta).
+- Tiempo real (suscripciones de PocketBase) cuando hay conexión: lo que hace un miembro aparece en segundos en los demás.
+- **Offline-first**: lectura desde IndexedDB; cambios a una cola (outbox) con ids generados en el cliente → operaciones idempotentes, sin duplicados; se sincroniza al recuperar la red. Conflictos: último en escribir gana por campo; "marcado" gana sobre "desmarcado" no visto; un borrado gana sobre una edición y quien editaba ve "Ana borró «leche»". Indicador visible de "pendiente de sincronizar". La app debe abrirse con conexión; después se usa sin red.
+- Autocompletado con el histórico de la casa (sobrevive a "vaciar marcados"; se puede olvidar una sugerencia), la categoría de cada producto se recuerda, aviso "Ya está en la lista" sin fusionar, "vaciar marcados".
+- Cerrar sesión con cambios sin enviar pide confirmación; al cerrar se borran las listas del dispositivo.
+- Actividad solo con resúmenes (lista creada o borrada, marcados vaciados, productos añadidos desde una receta), nunca por producto.
+- Widget: pendientes de "Súper" + añadir rápido, también sin conexión.
+- Para otros módulos (`meals`): `shopping.Service` añade productos desde una receta.
 
 ### 7.2 `chores` — Tareas del hogar
 - Tarea: título, icono, recurrencia (una vez / cada N días / días de la semana / mensual), modo de asignación (fijo / rotación / cualquiera), puntos opcionales.

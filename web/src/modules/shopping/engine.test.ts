@@ -111,6 +111,26 @@ describe('sin conexión', () => {
 })
 
 describe('outbox', () => {
+  it('un cambio hecho mientras se recarga la lista después de enviar la cola también se envía', async () => {
+    // Found by the e2e (#78): the change stayed "Sin enviar" until the next trigger (network, reopening).
+    const server = new FakeShoppingServer()
+    const e = await started(server)
+    const fetchAll = server.fetchAll.bind(server)
+    let release: (() => void) | null = null
+    vi.spyOn(server, 'fetchAll').mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => (release = resolve))
+      return fetchAll()
+    })
+    const id = await e.addItem({ name: 'Leche', list: SUPER_ID }) // sent, then the reload is held
+    await waitFor(() => expect(release).not.toBeNull())
+    await e.updateItem(id, { note: 'sin lactosa' }) // queued while reloading
+    release!()
+
+    await waitFor(async () => expect((await e.snapshot()).pending).toBe(0), { timeout: 2000 })
+    expect(server.calls.flat().map((o) => o.type)).toEqual(['create', 'update'])
+    expect(server.items.get(id)).toMatchObject({ note: 'sin lactosa' })
+  })
+
   it('reintenta tras un fallo de red con la misma operación (idempotente, sin duplicar)', async () => {
     const server = new FakeShoppingServer()
     const e = await started(server)

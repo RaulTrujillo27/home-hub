@@ -64,7 +64,7 @@ La persona abre el enlace, la página `/access` lo canjea y entra. Si ya se usó
 
 ## Tests e2e (Playwright)
 
-Cubren los flujos críticos del núcleo en `web/e2e/core.spec.ts`: camino A, camino B, aislamiento en la UI (un miembro no ve otra casa ni entrando por URL) y cierre de sesión. No forman parte de `npm run validate`.
+Cubren los flujos críticos del núcleo en `web/e2e/core.spec.ts` (camino A, camino B, aislamiento en la UI, cierre de sesión, módulos y PWA) y los de la lista de la compra en `web/e2e/shopping.spec.ts` (sin conexión, tiempo real, conflicto e higiene; ver [`shopping.md`](shopping.md#pruebas)). No forman parte de `npm run validate`.
 
 **Requisitos:** Go y Node (no hace falta Docker) y el navegador de Playwright la primera vez:
 
@@ -86,7 +86,7 @@ Playwright levanta solo una pila desechable en puertos propios (no choca con `np
 | Servidor Go | `127.0.0.1:18090` | Se compila y arranca con una carpeta de datos nueva en el temporal del sistema (`home-hub-e2e`, se borra en cada ejecución) y `HUB_ADMIN_EMAIL=admin@example.test`. |
 | Web (`vite build` + `vite preview`) | `http://localhost:5174` | La web compilada con su service worker, con `/api` redirigido al servidor anterior (`HUB_API_URL`). |
 
-Los datos se siembran con la propia app (el admin entra con su código desde Mailpit y crea casas y códigos en `/admin`), nunca tocando la base de datos. Las pruebas van en serie y cada persona entra una sola vez, porque el servidor limita los códigos por IP; por eso no hay reintentos. La configuración está en `web/playwright.config.ts` y el arranque de servidores en `web/e2e/launch.mjs`.
+Los datos se siembran con la propia app, nunca tocando la base de datos: en `core.spec.ts` el admin entra con su código desde Mailpit y crea casas y códigos en `/admin`; en `shopping.spec.ts` se usa la misma API pública que la web (`web/e2e/support/seed.ts`: entrar por código, crear casas, añadir miembros, activar módulos). Los códigos y tokens solo se leen en memoria, nunca se imprimen. Las pruebas van en serie y cada persona entra una sola vez, porque el servidor limita los códigos por IP; por eso no hay reintentos de Playwright. Como `shopping.spec.ts` corre después de `core.spec.ts` y comparte ese límite (5 entradas cada 180 s), su siembra espera a que se libere la ventana cuando el servidor responde 429 (puede tardar hasta unos 3 minutos). La configuración está en `web/playwright.config.ts` y el arranque de servidores en `web/e2e/launch.mjs`.
 
 En GitHub Actions corre como workflow `E2E` (`.github/workflows/e2e.yml`) en cada PR y en `main`, en Ubuntu. No es un check obligatorio; si falla, el informe HTML se sube como artefacto `playwright-report` (3 días).
 

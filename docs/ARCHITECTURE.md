@@ -150,11 +150,17 @@ web/src/
 
 ## 7. Offline (lista de la compra) y realtime
 
-- Lectura siempre desde Dexie; TanStack Query refleja Dexie.
-- Escrituras → **outbox** en Dexie con **IDs generados en cliente** (formato de id de PocketBase, 15 caracteres) → operaciones idempotentes (crear dos veces el mismo id = no-op).
-- Al recuperar la red: se vacía el outbox en orden; conflictos "último en escribir gana por campo" y "marcado gana sobre desmarcado".
-- Con conexión: suscripción realtime a `shopping_items` filtrada por lista → actualiza Dexie.
-- Indicador "pendiente de sincronizar" por ítem y global.
+Construido en la épica E4 (#6, fases #76–#78); detalle funcional, decisiones D1–D10 y pruebas en [`modules/shopping.md`](modules/shopping.md). Es el patrón de referencia para otros módulos con datos sin conexión.
+
+- **Datos locales:** una base Dexie (IndexedDB) **por usuario y casa** (`hub-shopping-<usuario>-<casa>`). La lectura es siempre desde Dexie; TanStack Query la refleja con una clave bajo la casa (`moduleKey(casa, "shopping", "local")`). Sin IndexedDB (modo privado, sin espacio) se avisa y funciona en memoria, solo con conexión.
+- **Escrituras → outbox** en Dexie, en la misma transacción que el cambio local, con **ids generados en el cliente** (producto: 15 caracteres como PocketBase; operación: `opId`) → operaciones idempotentes (reenviar o crear dos veces el mismo id no tiene efecto).
+- **Envío:** al abrir, al volver la red (evento `online`) y al reconectar el realtime, la cola se envía en orden y en lotes de 100 a `POST …/sync`; red caída, 429 y 5xx se reintentan con espera creciente (2 s → 60 s). Al vaciarse la cola se recarga todo del servidor.
+- **Conflictos** (los resuelve el servidor, §7.1): último en escribir gana **por campo** en orden de llegada; marcado gana sobre desmarcado no visto; borrado gana sobre edición (D1). Un rechazo sale de la cola con aviso visible.
+- **Realtime:** con conexión, suscripción a `shopping_items` y `shopping_lists`; la regla de lista de cada colección filtra los eventos por casa. Un evento antiguo no pisa uno nuevo (`rev`); al reconectar se re-sincroniza todo.
+- **Indicadores:** «Sin enviar» por producto, «N cambios sin enviar» global y aviso «Sin conexión», con texto e icono (no solo color).
+- **Service worker:** solo precachea el shell; **nunca** respuestas de `/api` (test de `runtimeCaching` vacío). Los datos sin conexión viven solo en Dexie.
+- **Higiene:** cerrar sesión avisa si hay cambios sin enviar (D10) y borra todas las bases del usuario; un 403 de `/api/m` (expulsión, módulo desactivado) borra la base de esa casa.
+- **Límite actual:** la app debe abrirse con conexión; después la lista se usa sin red. Una recarga o apertura en frío sin red muestra el «Sin conexión» del shell, porque el layout de la casa pide la casa al servidor (los cambios pendientes se conservan). Cambiarlo es del núcleo y queda para una issue propia.
 
 ### 7.1 Contrato de sincronización (`POST /api/m/shopping/households/{householdId}/sync`)
 

@@ -27,7 +27,8 @@ export function HouseholdLayout() {
 
   return (
     <div className="min-h-dvh bg-slate-50 pb-24">
-      <header className="sticky top-0 z-10 border-b border-slate-200 bg-white pt-[env(safe-area-inset-top)]">
+      {/* z-30, above the bottom navigation: the logout confirmation (a Sheet inside the profile menu) must not end up under it. */}
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white pt-[env(safe-area-inset-top)]">
         <div className="mx-auto flex max-w-md items-center gap-1 px-2 py-1">
           <Link to="/h/$householdId" params={{ householdId }} className={`${headerLink} min-w-0 flex-1 gap-2 text-lg text-slate-900`}>
             <span aria-hidden="true">{q.data?.icon || '🏠'}</span>

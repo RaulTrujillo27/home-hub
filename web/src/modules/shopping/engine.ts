@@ -349,8 +349,13 @@ export class ShoppingEngine {
   flush(): Promise<void> {
     if (this.flushing) return this.flushing
     const run: Promise<void> = this.serial(async () => {
-      const { sent, done } = await this.sendQueue()
-      if (sent && done) await this.refresh()
+      for (;;) {
+        const { sent, done } = await this.sendQueue()
+        if (!sent || !done) return
+        await this.refresh()
+        // A change made while reloading joined this run (flush returned it): send it too.
+        if (this.disposed || this.status.gone || !(await this.store.outbox.count())) return
+      }
     }).finally(() => {
       if (this.flushing === run) this.flushing = null
     })
