@@ -7,10 +7,21 @@ import { logout, useSession } from './session'
 
 type Props = Omit<ComponentProps<typeof Button>, 'onClick' | 'children'>
 
-/** Unsent changes of the user in the offline modules (D10 in #6). */
+/** Longest wait for the local count; a stuck IndexedDB (WebKit bugs) must not block logging out. */
+const PENDING_CHECK_TIMEOUT_MS = 3000
+
+/** Unsent changes of the user in the offline modules (D10 in #6); rejects after the timeout. */
 async function countPending(userId: string): Promise<number> {
-  const counts = await Promise.all(modules.map((m) => m.pendingChanges?.(userId) ?? 0))
-  return counts.reduce((a, b) => a + b, 0)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Tiempo de espera agotado')), PENDING_CHECK_TIMEOUT_MS)
+  })
+  try {
+    const counts = await Promise.race([Promise.all(modules.map((m) => m.pendingChanges?.(userId) ?? 0)), timeout])
+    return counts.reduce((a, b) => a + b, 0)
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 /**
@@ -25,7 +36,7 @@ export function LogoutButton({ className = '', variant = 'secondary', disabled, 
   const check = useMutation({
     mutationFn: () => countPending(userId),
     onSuccess: (n) => (n > 0 ? setPending(n) : out.mutate()),
-    // Local storage failing must never prevent logging out: warn instead.
+    // Local storage failing or hanging must never prevent logging out: warn instead.
     onError: () => setPending(-1),
   })
   const busy = out.isPending || check.isPending

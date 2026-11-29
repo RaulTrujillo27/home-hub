@@ -1,12 +1,13 @@
 import 'fake-indexeddb/auto'
 import Dexie from 'dexie'
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { logout } from '../../core/auth/session'
 import { pb } from '../../lib/pb'
 import { queryClient } from '../../lib/queryClient'
 import { mockActivity, mockHubSend, moduleItem, renderApp, signIn } from '../../test/utils'
 import { modules } from '../index'
 import { serverApi, type ShoppingApi } from './api'
-import { closeEngines, setShoppingApi } from './registry'
+import { acquireEngine, closeEngines, releaseEngine, setShoppingApi } from './registry'
 import { storeName } from './store'
 import { FakeShoppingServer, httpError, list, OTHER_LIST_ID, serverItem, SUPER_ID } from './test-helpers'
 
@@ -339,5 +340,61 @@ describe('higiene de datos locales', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Cerrar sesión' }))
     await waitFor(() => expect(pb.authStore.isValid).toBe(false))
     expect(screen.queryByRole('dialog', { name: '¿Cerrar sesión?' })).not.toBeInTheDocument()
+  })
+
+  describe('navegadores sin indexedDB.databases() (Firefox < 126, algunas WebView)', () => {
+    let original: IDBFactory['databases'] | undefined
+    beforeEach(() => {
+      original = indexedDB.databases
+      Object.defineProperty(indexedDB, 'databases', { value: undefined, configurable: true })
+    })
+    afterEach(() => {
+      delete (indexedDB as { databases?: unknown }).databases
+      if (indexedDB.databases !== original) Object.defineProperty(indexedDB, 'databases', { value: original, configurable: true })
+    })
+
+    async function storeWithPending(userId: string) {
+      setShoppingApi(new FakeShoppingServer(userId))
+      online = false
+      const engine = await acquireEngine(userId, 'h1')
+      await engine.addItem({ name: 'Leche', list: SUPER_ID })
+      releaseEngine(engine)
+      expect(await Dexie.getDatabaseNames()).toContain(storeName(userId, 'h1'))
+    }
+
+    it('cerrar sesión borra igualmente las bases de la lista del usuario', async () => {
+      signIn(ana)
+      await storeWithPending('u1')
+      await logout()
+      await waitFor(async () => expect(await Dexie.getDatabaseNames()).not.toContain(storeName('u1', 'h1')))
+    })
+
+    it('entrar con otro usuario borra las bases del anterior', async () => {
+      signIn(ana)
+      await storeWithPending('u1')
+      signIn(luis)
+      await waitFor(async () => expect(await Dexie.getDatabaseNames()).not.toContain(storeName('u1', 'h1')))
+    })
+  })
+
+  it('si comprobar los cambios pendientes se queda colgado, a los 3 s pregunta igualmente', async () => {
+    setup()
+    renderApp('/h/h1/shopping')
+    await screen.findByText('Todo guardado')
+    const shopping = modules.find((m) => m.id === 'shopping')!
+    vi.spyOn(shopping, 'pendingChanges').mockReturnValue(new Promise(() => {}))
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Menú de perfil' }))
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Cerrar sesión' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3100)
+      })
+      const dialog = await screen.findByRole('dialog', { name: '¿Cerrar sesión?' })
+      expect(dialog).toHaveTextContent('No se ha podido comprobar si tienes cambios sin enviar')
+      expect(pb.authStore.isValid).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

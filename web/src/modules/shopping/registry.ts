@@ -4,7 +4,7 @@
 import { pb } from '../../lib/pb'
 import { serverApi, type ShoppingApi } from './api'
 import { ShoppingEngine } from './engine'
-import { countStoredPending, openStore, storeName } from './store'
+import { countStoredPending, deleteUserStores, openStore, storeName } from './store'
 
 /** Keeps the engine (realtime, store) alive briefly between screens, e.g. panel → list. */
 const GRACE_MS = 3000
@@ -97,7 +97,19 @@ export async function pendingChanges(userId: string): Promise<number> {
   return total + (await countStoredPending(userId, skip))
 }
 
-// Logout or another user: the previous user's engines stop before their data is deleted.
+const sessionUser = () => (pb.authStore.isValid ? (pb.authStore.record?.id ?? '') : '')
+let lastUserId = sessionUser()
+
+// Logout or another user: the previous user's engines stop, then their
+// databases are deleted (also where the core cannot list them).
 pb.authStore.onChange(() => {
-  closeEngines(pb.authStore.isValid ? (pb.authStore.record?.id ?? '') : '')
+  const current = sessionUser()
+  closeEngines(current)
+  const previous = lastUserId
+  lastUserId = current
+  if (previous && previous !== current) {
+    // Best effort, like the core logout (Promise.allSettled): a failure here
+    // must not block logging out, and the core wipe runs as well.
+    void deleteUserStores(previous).catch(() => undefined)
+  }
 })

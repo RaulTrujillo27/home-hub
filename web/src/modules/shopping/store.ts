@@ -174,6 +174,17 @@ export async function deleteStore(userId: string, householdId: string): Promise<
   await Dexie.delete(storeName(userId, householdId))
 }
 
+/**
+ * Deletes every database of the user on this device. Dexie lists them even
+ * where indexedDB.databases() is missing (Firefox < 126, some WebViews), in
+ * which case the core logout cannot find them.
+ */
+export async function deleteUserStores(userId: string): Promise<void> {
+  if (typeof indexedDB === 'undefined' || !indexedDB) return
+  const names = (await Dexie.getDatabaseNames()).filter((n) => n.startsWith(userPrefix(userId)))
+  await Promise.all(names.map((n) => Dexie.delete(n)))
+}
+
 /** Unsent operations in the user's databases on this device, except the ones in `skip`. */
 export async function countStoredPending(userId: string, skip: Set<string>): Promise<number> {
   if (typeof indexedDB === 'undefined' || !indexedDB) return 0
