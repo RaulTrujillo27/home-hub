@@ -129,7 +129,7 @@ Documentación: `docs/modules/<id>.md` (qué hace, colecciones, reglas, rutas, d
   - iOS: App Store y TestFlight requieren Apple Developer Program (~99 $/año, verificar). Sin él, en iPhone se usa la PWA.
   - En nativo, push vía FCM/APNs (`@capacitor/push-notifications`).
 
-## 9. Hosting (gratis) — decisión abierta, el código debe ser portable
+## 9. Hosting (gratis) — decidido: Oracle Cloud; el código sigue siendo portable
 
 Necesario: HTTPS público (para que padres/amigos entren desde fuera y para push/PWA).
 
@@ -139,9 +139,10 @@ Necesario: HTTPS público (para que padres/amigos entren desde fuera y para push
 | **B. Casa + Cloudflare Tunnel** | 0 € + dominio (~10 €/año) | Muy robusto, dominio propio | Necesita dominio gestionado en Cloudflare |
 | **C. Oracle Cloud "Always Free" (VM ARM)** | 0 € | 24/7, fuera de casa, recursos de sobra | Pide tarjeta para verificar; Oracle puede reclamar instancias inactivas (verificar política vigente) |
 
-**Recomendación:** desarrollar en local; para la primera versión compartida, **A** (cero coste, cero dominio). Si se quiere independencia de casa, migrar a **C** — es la misma imagen Docker.
-**Backups:** backup programado de PocketBase a almacenamiento S3 gratuito (Cloudflare R2 o Backblaze B2 tienen ~10 GB gratis, verificar) + prueba de restauración documentada en `deploy/RESTORE.md`.
-**CI:** GitHub Actions (minutos gratuitos de repos privados son suficientes).
+**Decisión (29/11/2026):** **C**, Oracle Cloud "Always Free" (VM ARM), sin PC en casa y sin dominio: la dirección es `https://<máquina>.<tailnet>.ts.net` con Tailscale Funnel. La cuenta se queda de momento en el nivel gratuito; pasarla a "Pay As You Go" (sigue gratis dentro de los límites y evita que Oracle reclame la VM por poco uso) se decide antes de publicar, junto con el nombre de la dirección. **Plan B:** un VPS pequeño de pago (~4–5 €/mes) con la misma imagen, el mismo compose y la copia del bucket. Guía: `deploy/README.md`.
+**Backups:** copia diaria de madrugada (hora de Madrid) a Backblaze B2 (10 GB gratis, sin tarjeta), se guardan las 14 últimas; aviso si una copia falla (Healthchecks.io) o si la app cae (UptimeRobot). Restauración ensayada en `deploy/RESTORE.md`.
+**Versiones:** cuando el propietario dice "publica", se crea una versión y GitHub publica la imagen (gratis por ser repo público); la VM la instala sola por la noche, después de la copia.
+**CI:** GitHub Actions (minutos gratuitos).
 
 ## 10. Roadmap (cada línea = issue/épica futura, no implementar sin issue `ready`)
 
@@ -162,7 +163,7 @@ Ideas de módulos y mejoras, para alimentar `/new-module`:
 ## 11. Decisiones abiertas (preguntar al propietario cuando bloqueen)
 
 1. Nombre del producto e icono.
-2. Hosting definitivo (A/B/C) y si se compra dominio.
+2. ~~Hosting definitivo (A/B/C) y si se compra dominio.~~ **Decidido (29/11/2026): Oracle Cloud gratis (C) sin dominio, plan B en VPS** (§9). Pendiente antes de publicar en Oracle: nombre de la dirección y pasar o no la cuenta a "Pay As You Go".
 3. ¿Pagar Apple Developer / Google Play, o quedarse en PWA + APK?
 4. ~~¿SMTP o solo enlaces manuales?~~ **Decidido (28/11/2026): SMTP desde el principio** (login con código por email). Pendiente: proveedor (Brevo, plan gratuito) y remitente; sin dominio propio los correos pueden caer en spam → valorar dominio (~10 €/año) si pasa.
 5. ¿Login con Google además de email/contraseña?

@@ -102,19 +102,34 @@ func ApplySMTP(app core.App, getenv func(string) string) error {
 	return nil
 }
 
-// ConfigureFromEnv applies SMTP and the initial admin when the server starts
-// (after migrations) and keeps env SMTP values out of the database.
+// applyEnv applies every setting that comes from the environment, in memory.
+func applyEnv(app core.App, getenv func(string) string) error {
+	if err := ApplySMTP(app, getenv); err != nil {
+		return err
+	}
+	if err := ApplyTrustedProxy(app, getenv); err != nil {
+		return err
+	}
+	return ApplyBackups(app, getenv)
+}
+
+// ConfigureFromEnv applies SMTP, the trusted proxy, backups and the initial
+// admin when the server starts (after migrations) and keeps env secrets out
+// of the database. Invalid values stop the server with a Spanish message.
 // Call it once from cmd/hub/main.go with os.Getenv.
 func ConfigureFromEnv(app core.App, getenv func(string) string) {
 	var serving atomic.Bool
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
-		if err := ApplySMTP(se.App, getenv); err != nil {
+		serving.Store(true)
+		// The reload applies the env (hook below) and makes PocketBase
+		// reschedule its auto-backup job with the env cron: it only reads it
+		// on bootstrap and on settings reload.
+		if err := se.App.ReloadSettings(); err != nil {
 			return err
 		}
 		if err := EnsureAdmin(se.App, getenv("HUB_ADMIN_EMAIL"), getenv("HUB_ADMIN_NAME")); err != nil {
 			return err
 		}
-		serving.Store(true)
 		return se.Next()
 	})
 	// A settings reload (e.g. a dashboard save) re-reads the DB: re-apply, but
@@ -123,15 +138,17 @@ func ConfigureFromEnv(app core.App, getenv func(string) string) {
 		if err := e.Next(); err != nil || !serving.Load() {
 			return err
 		}
-		return ApplySMTP(e.App, getenv)
+		return applyEnv(e.App, getenv)
 	})
-	// Env is the only SMTP source: any settings save (dashboard, migrations)
-	// persists them without host/user/password.
-	app.OnModelCreateExecute().BindFunc(stripSMTP)
-	app.OnModelUpdateExecute().BindFunc(stripSMTP)
+	// Env is the only source of SMTP and backup settings: any settings save
+	// (dashboard, migrations) persists them without hosts or credentials.
+	app.OnModelCreateExecute().BindFunc(stripEnvSettings)
+	app.OnModelUpdateExecute().BindFunc(stripEnvSettings)
+	// Heartbeat and VM update marker after each backup.
+	RegisterBackupHooks(app, getenv, safePing())
 }
 
-func stripSMTP(e *core.ModelEvent) error {
+func stripEnvSettings(e *core.ModelEvent) error {
 	s, ok := e.Model.(*core.Settings)
 	if !ok {
 		return e.Next()
@@ -143,6 +160,7 @@ func stripSMTP(e *core.ModelEvent) error {
 		return err
 	}
 	clone.SMTP.Enabled, clone.SMTP.Host, clone.SMTP.Username, clone.SMTP.Password = false, "", "", ""
+	clone.Backups.Cron, clone.Backups.S3 = "", core.S3Config{}
 	e.Model = clone
 	err = e.Next()
 	e.Model = s

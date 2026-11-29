@@ -21,7 +21,7 @@ Las altas, bajas y cambios de rol nunca pasan por las reglas genéricas: van por
 
 ## Variables de entorno
 
-Se leen del entorno del proceso (en desarrollo, `npm run dev` carga `.env`; en Docker, `env_file`). Plantilla: [`.env.example`](../../.env.example). Los valores SMTP nunca se guardan en la base de datos.
+Se leen del entorno del proceso (en desarrollo, `npm run dev` carga `.env`; en Docker, `env_file`). Plantilla: [`.env.example`](../../.env.example). Los valores SMTP y de copias nunca se guardan en la base de datos: se aplican en memoria al arrancar y se quitan de cualquier guardado de ajustes (panel o migraciones). Un valor no válido impide arrancar con un mensaje en español que nombra la variable, nunca su valor. Producción: [`deploy/README.md`](../../deploy/README.md).
 
 | Variable | Obligatoria | Por defecto | Para qué sirve |
 |---|---|---|---|
@@ -35,7 +35,14 @@ Se leen del entorno del proceso (en desarrollo, `npm run dev` carga `.env`; en D
 | `SMTP_SENDER` | Sí, si hay `SMTP_HOST` | — | Remitente, `Nombre <email>` o solo el email. Si no es válido, el servidor no arranca. |
 | `SMTP_TLS` | No | vacío (`false`) | `true` = TLS implícito (puerto 465). Vacío: STARTTLS solo si el servidor lo ofrece; solo aceptable en local. |
 | `HUB_HTTP_ADDR` | — | — | Hoy **no la lee** el servidor: la dirección se pasa con `serve --http=…` (el `Dockerfile` usa `0.0.0.0:8090` y `npm run dev`, `127.0.0.1:8090`). |
-| `VAPID_*`, `S3_*` | — | — | Reservadas para push (E8) y backups (E3); el núcleo aún no las usa. |
+| `HUB_TRUSTED_PROXY_HEADER` | En producción | vacío (no se confía en ninguna cabecera) | Cabecera cuya IP **más a la derecha** es la del cliente (la que añade el proxy). `deploy/compose.yaml` fija `X-Forwarded-For` (Tailscale). Vacío en desarrollo: con ella puesta y sin proxy delante, cualquiera podría elegir su IP. |
+| `HUB_BACKUP_CRON` | No | vacío (sin copias automáticas); `compose.yaml` usa `30 1 * * *` | Cron de la copia automática, en UTC (01:30 UTC = 02:30/03:30 en Madrid). |
+| `HUB_BACKUP_MAX_KEEP` | No | `14` | Copias automáticas que se conservan (1–1000). |
+| `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY`, `S3_SECRET` | Todas o ninguna | vacías (copias solo en `pb_data/backups`) | Bucket S3 de las copias (Backblaze B2). Solo en memoria. `S3_ENDPOINT` debe ser `https://`. Si falta alguna o es inválida, el servidor no arranca y dice cuál. `S3_REGION` sola (la plantilla trae `auto`) no activa S3. |
+| `S3_FORCE_PATH_STYLE` | No | `false` | `true` si el proveedor exige rutas `endpoint/bucket`. |
+| `HUB_BACKUP_PING_URL` | No | vacío | URL `https://` de latido de Healthchecks.io tras cada copia correcta (`<url>/fail` si falla), por `safehttp`. Si el latido falla se registra en el log sin la URL; la copia sigue siendo válida. |
+| `HUB_IMAGE_TAG`, `TS_HOSTNAME`, `TS_AUTHKEY` | Solo `compose.yaml` | `stable`, `hub`, vacío | Versión de la imagen, nombre de la máquina en el tailnet (parte de la URL) y clave de Tailscale del primer arranque. El servidor no las lee. `TS_AUTHKEY` va en `tailscale.env` (plantilla `deploy/tailscale.env.example`), que solo lee el contenedor `tailscale`. |
+| `VAPID_*` | — | — | Reservadas para push (E8); el núcleo aún no las usa. |
 
 ## Enlace de acceso de emergencia
 
