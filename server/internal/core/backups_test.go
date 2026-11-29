@@ -145,6 +145,37 @@ func TestApplyBackups(t *testing.T) {
 	})
 }
 
+// Backups travel to S3 and the ping URL identifies the check: plain http
+// is rejected, naming the variable but never its value.
+func TestApplyBackupsRequiresHTTPS(t *testing.T) {
+	w := coretest.NewWorld(t, nil)
+	app := w.App(t)
+	defer app.Cleanup()
+	secret := "fixture-" + security.RandomString(16)
+	for name, tc := range map[string]struct {
+		env  map[string]string
+		want string
+	}{
+		"s3 endpoint": {merge(backupEnv(secret), "S3_ENDPOINT", "http://s3.plain-fixture.example"), "S3_ENDPOINT"},
+		"ping url":    {map[string]string{"HUB_BACKUP_PING_URL": "http://hc-ping.example/plain-check"}, "HUB_BACKUP_PING_URL"},
+	} {
+		err := hubcore.ApplyBackups(app, envMap(tc.env))
+		if err == nil {
+			t.Errorf("%s: want error", name)
+			continue
+		}
+		msg := err.Error()
+		if !strings.Contains(msg, tc.want) || !strings.Contains(msg, "https") {
+			t.Errorf("%s: error %q must name %s and require https", name, msg, tc.want)
+		}
+		for _, leak := range []string{secret, "plain-fixture", "hc-ping.example", "plain-check"} {
+			if strings.Contains(msg, leak) {
+				t.Errorf("%s: error %q echoes a value", name, msg)
+			}
+		}
+	}
+}
+
 func merge(m map[string]string, k, v string) map[string]string {
 	out := without(m)
 	out[k] = v

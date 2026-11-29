@@ -38,10 +38,10 @@ Se leen del entorno del proceso (en desarrollo, `npm run dev` carga `.env`; en D
 | `HUB_TRUSTED_PROXY_HEADER` | En producción | vacío (no se confía en ninguna cabecera) | Cabecera cuya IP **más a la derecha** es la del cliente (la que añade el proxy). `deploy/compose.yaml` fija `X-Forwarded-For` (Tailscale). Vacío en desarrollo: con ella puesta y sin proxy delante, cualquiera podría elegir su IP. |
 | `HUB_BACKUP_CRON` | No | vacío (sin copias automáticas); `compose.yaml` usa `30 1 * * *` | Cron de la copia automática, en UTC (01:30 UTC = 02:30/03:30 en Madrid). |
 | `HUB_BACKUP_MAX_KEEP` | No | `14` | Copias automáticas que se conservan (1–1000). |
-| `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY`, `S3_SECRET` | Todas o ninguna | vacías (copias solo en `pb_data/backups`) | Bucket S3 de las copias (Backblaze B2). Solo en memoria. Si falta alguna, el servidor no arranca y dice cuál. `S3_REGION` sola (la plantilla trae `auto`) no activa S3. |
+| `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY`, `S3_SECRET` | Todas o ninguna | vacías (copias solo en `pb_data/backups`) | Bucket S3 de las copias (Backblaze B2). Solo en memoria. `S3_ENDPOINT` debe ser `https://`. Si falta alguna o es inválida, el servidor no arranca y dice cuál. `S3_REGION` sola (la plantilla trae `auto`) no activa S3. |
 | `S3_FORCE_PATH_STYLE` | No | `false` | `true` si el proveedor exige rutas `endpoint/bucket`. |
-| `HUB_BACKUP_PING_URL` | No | vacío | Latido de Healthchecks.io tras cada copia correcta (`<url>/fail` si falla), por `safehttp`. Si el latido falla se registra en el log sin la URL; la copia sigue siendo válida. |
-| `HUB_IMAGE_TAG`, `TS_HOSTNAME`, `TS_AUTHKEY` | Solo `compose.yaml` | `stable`, `hub`, vacío | Versión de la imagen, nombre de la máquina en el tailnet (parte de la URL) y clave de Tailscale del primer arranque. El servidor no las lee. |
+| `HUB_BACKUP_PING_URL` | No | vacío | URL `https://` de latido de Healthchecks.io tras cada copia correcta (`<url>/fail` si falla), por `safehttp`. Si el latido falla se registra en el log sin la URL; la copia sigue siendo válida. |
+| `HUB_IMAGE_TAG`, `TS_HOSTNAME`, `TS_AUTHKEY` | Solo `compose.yaml` | `stable`, `hub`, vacío | Versión de la imagen, nombre de la máquina en el tailnet (parte de la URL) y clave de Tailscale del primer arranque. El servidor no las lee. `TS_AUTHKEY` va en `tailscale.env` (plantilla `deploy/tailscale.env.example`), que solo lee el contenedor `tailscale`. |
 | `VAPID_*` | — | — | Reservadas para push (E8); el núcleo aún no las usa. |
 
 ## Enlace de acceso de emergencia

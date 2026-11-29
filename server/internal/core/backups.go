@@ -67,7 +67,7 @@ func ApplyBackups(app core.App, getenv func(string) string) error {
 		if len(missing) > 0 {
 			return fmt.Errorf("configuración de copias de seguridad incompleta: faltan %s", strings.Join(missing, ", "))
 		}
-		if !isHTTPURL(env("S3_ENDPOINT")) {
+		if !isHTTPSURL(env("S3_ENDPOINT")) {
 			return errors.New("S3_ENDPOINT debe ser una URL https, p. ej. https://s3.eu-central-003.backblazeb2.com")
 		}
 		pathStyle := false
@@ -83,7 +83,7 @@ func ApplyBackups(app core.App, getenv func(string) string) error {
 		}
 	}
 
-	if v := env("HUB_BACKUP_PING_URL"); v != "" && !isHTTPURL(v) {
+	if v := env("HUB_BACKUP_PING_URL"); v != "" && !isHTTPSURL(v) {
 		return errors.New("HUB_BACKUP_PING_URL debe ser una URL https (la de ping de Healthchecks.io)")
 	}
 
@@ -97,9 +97,9 @@ func ApplyBackups(app core.App, getenv func(string) string) error {
 	return nil
 }
 
-func isHTTPURL(raw string) bool {
+func isHTTPSURL(raw string) bool {
 	u, err := url.Parse(raw)
-	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
+	return err == nil && u.Scheme == "https" && u.Host != ""
 }
 
 // RegisterBackupHooks, after each backup (automatic or manual):
