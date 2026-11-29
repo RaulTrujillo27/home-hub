@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"net/netip"
+	"path"
 	"regexp"
 	"strings"
 
@@ -40,10 +41,10 @@ func ApplyTrustedProxy(app core.App, getenv func(string) string) error {
 
 // adminOnlyPrefixes are the superuser-only routes hidden from the public URL.
 // /api/backups is listed because its downloads authenticate with a query
-// token, not with the Authorization header.
+// token, not with the Authorization header. Routes scoped to the superusers
+// collection are matched by isSuperusersCollection.
 var adminOnlyPrefixes = []string{
 	"/_/",
-	"/api/collections/" + core.CollectionNameSuperusers + "/",
 	"/api/settings",
 	"/api/backups",
 	"/api/logs",
@@ -66,17 +67,41 @@ func guardPrivateAdmin(e *core.RequestEvent) error {
 	return e.Next()
 }
 
-func hasAdminPrefix(app core.App, path string) bool {
-	for _, p := range adminOnlyPrefixes {
-		if strings.HasPrefix(path, p) || path+"/" == p {
+// collectionScopedPrefixes are the routes whose next segment names a collection.
+var collectionScopedPrefixes = []string{"/api/collections/", "/api/files/"}
+
+func hasAdminPrefix(app core.App, rawPath string) bool {
+	// URL.Path is already decoded; Clean folds "." and duplicate slashes.
+	p := path.Clean("/" + rawPath)
+	for _, prefix := range adminOnlyPrefixes {
+		if strings.HasPrefix(p, prefix) || p+"/" == prefix {
 			return true
 		}
 	}
-	// The collection can also be addressed by id.
-	if c, err := app.FindCachedCollectionByNameOrId(core.CollectionNameSuperusers); err == nil {
-		return strings.HasPrefix(path, "/api/collections/"+c.Id+"/")
+	for _, prefix := range collectionScopedPrefixes {
+		if rest, ok := strings.CutPrefix(p, prefix); ok {
+			seg, _, _ := strings.Cut(rest, "/")
+			return isSuperusersCollection(app, seg)
+		}
 	}
 	return false
+}
+
+// isSuperusersCollection mirrors how PocketBase resolves a collection in a
+// route: by id or by name, case-insensitively (FindCachedCollectionByNameOrId).
+func isSuperusersCollection(app core.App, seg string) bool {
+	if seg == "" {
+		return false
+	}
+	if strings.EqualFold(seg, core.CollectionNameSuperusers) {
+		return true
+	}
+	c, err := app.FindCachedCollectionByNameOrId(seg)
+	if err == nil && c.Name == core.CollectionNameSuperusers {
+		return true
+	}
+	su, err := app.FindCachedCollectionByNameOrId(core.CollectionNameSuperusers)
+	return err == nil && strings.EqualFold(seg, su.Id)
 }
 
 // isPublicRequest: Funnel marks its requests; as a second barrier, behind
