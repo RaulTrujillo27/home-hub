@@ -1,8 +1,6 @@
 # Tareas de la casa (`chores`)
 
-> **Borrador (fase 1, servidor).** Se completa con la web en la fase 2 (#98) y se cierra en la fase 3 (#99).
-
-Tareas domésticas **que se repiten** (cada N días, ciertos días de la semana o un día al mes), asignadas a una persona fija, por turnos o a cualquiera, con historial de quién hizo qué y cuándo. **Sin puntos, sin marcador, sin tareas sueltas de una vez, sin push ni modo sin conexión.** Sin dependencias. Código en `server/internal/modules/chores/`. Épica #7 (E5): servidor #97. Decisiones D1–D13 de #7, todas según la recomendación (gate 2, 30/11/2026):
+Tareas domésticas **que se repiten** (cada N días, ciertos días de la semana o un día al mes), asignadas a una persona fija, por turnos o a cualquiera, con historial de quién hizo qué y cuándo. **Sin puntos, sin marcador, sin tareas sueltas de una vez, sin push ni modo sin conexión.** Sin dependencias. Código en `server/internal/modules/chores/` (servidor) y `web/src/modules/chores/` (web). Construido en la épica #7 (E5): servidor #97, web #98, e2e y documentación #99. Decisiones D1–D13 de #7, todas según la recomendación (gate 2, 30/11/2026):
 
 | | Decisión |
 |---|---|
@@ -13,8 +11,8 @@ Tareas domésticas **que se repiten** (cada N días, ciertos días de la semana 
 | D5 | Cualquiera puede marcar la tarea de otro; el turno avanza desde a quien le tocaba. |
 | D6 | Saltar (cuenta como hecha para la fecha, misma persona la próxima vez) y posponer (hasta la vez siguiente como máximo). |
 | D7 | Turnos entre las personas elegidas, en orden; quien sale de la casa sale de los turnos (no vuelve solo si regresa); persona fija que sale o turnos vacíos → «Cualquiera». |
-| D8 | Vistas Hoy / Semana / Por persona sobre la agenda (web, fase 2). |
-| D9 | Widget «Tareas de hoy» (web, fase 2). |
+| D8 | Vistas Hoy / Semana / Por persona sobre la agenda. |
+| D9 | Widget del panel con las tareas de hoy y «Hecho» directo. |
 | D10 | Un evento de actividad al **crear** una tarea, sin título. |
 | D11 | Sin modo sin conexión. |
 | D12 | Historial para siempre; borrar una tarea borra su historial; «Pausar» para dejarla sin perder nada. |
@@ -42,10 +40,10 @@ Las dos colecciones llevan `household` (relación obligatoria, `cascadeDelete`) 
 | `rotation` | relación múltiple a `users`, ordenada | personas de los turnos, máx. 20 (solo con `rotation`) |
 | `turn` | relación a `users` | a quién le toca ahora (solo con `rotation`). **Solo lo mueve el servidor** |
 | `paused` | bool | pausada: no sale en la agenda ni se puede marcar |
-
-Como máximo **200 tareas por casa** (incluidas las pausadas): crear la 201 responde 400 «Esta casa ya tiene el máximo de 200 tareas.».
 | `created_by` / `updated_by` | relación a `users` | las pone el servidor; `created_by` es inmutable |
 | `created` / `updated` | fecha | automáticas |
+
+Como máximo **200 tareas por casa** (incluidas las pausadas): crear la 201 responde 400 «Esta casa ya tiene el máximo de 200 tareas.».
 
 Los parámetros que no corresponden al tipo de repetición o al modo de asignación se vacían al guardar.
 
@@ -143,6 +141,37 @@ En la misma transacción que la tarea, `module_id = "chores"`:
 
 Sin título. Editar, borrar, marcar, saltar, posponer y deshacer no dejan evento (quedan en el historial del módulo).
 
+## Web
+
+Módulo `web/src/modules/chores/` (manifiesto en `module.ts`, registrado en `web/src/modules/index.ts`): nombre «Tareas», icono 🧹, ruta `/h/{casa}/chores`, widget del panel y lugar 30 en la navegación. Sin modo sin conexión (D11): con la red caída se ve el aviso «Sin conexión» con «Reintentar». La web **nunca calcula repeticiones ni turnos**: todo sale de la agenda del servidor; solo calcula «hoy» y los meses del historial en la zona de la casa (`days.ts`) y el resumen de la repetición en lenguaje natural del formulario (`repeat.ts`).
+
+Pantalla **Tareas**, con «Nueva tarea» siempre arriba y dos grupos de botones:
+
+- **Hoy** (D8): atrasadas arriba («Atrasada · desde el jueves»), luego las de hoy. Cada vez pendiente tiene «Hecho» y «⋯» (posponer o saltar).
+- **Semana**: los 7 días de la agenda con las veces previstas y a quién le tocarían por turnos; solo la pendiente se puede marcar. Días sin nada: «Nada previsto».
+- **Por persona**: cada miembro con su avatar (color) **y su nombre**, cuántas le tocan esta semana; antiguos miembros aparte y «Para cualquiera» al final.
+- **Todas las tareas**: incluidas las pausadas («En pausa»), con su repetición y a quién le toca; tocar una la abre para editarla o borrarla; «Pausar» / «Reanudar» (D12).
+- **Historial**: por mes en la zona de la casa (‹ ›), filtros por persona y por tarea; «Hecha/Saltada por X · le tocaba a Y», cuándo se marcó y qué vez era. «Deshacer» solo en la última marca de cada tarea (D13); en un mes pasado no sale si la tarea tiene marcas posteriores.
+
+A quién le toca: **«Te toca a ti»** si es la persona que mira, **«Le toca a {nombre}»** para los demás (con su avatar), «Cualquiera» o «Antiguo miembro». Igual en la página y en el widget.
+
+Tras «Hecho» o «Saltar», un aviso (`aria-live`) dice qué ha pasado con «Deshacer». Un 409 (doble toque, otra persona se adelantó) o un 404 se explican en línea y refrescan la lista.
+
+Menú de una vez (hoja inferior, D6): «Posponer a mañana» (el día siguiente a la vez o a hoy, el posterior), «Otro día» con fecha (el servidor comprueba el máximo y su error se ve en la hoja) y «Saltar esta vez», con la explicación de que la próxima le sigue tocando a la misma persona.
+
+Formulario de tarea (hoja inferior): título, icono opcional, «Se repite» (cada cuántos días / días de la semana / día del mes, con el resumen en lenguaje natural y aviso de «el último día» para 29–31), «Primera vez» (hoy en la zona de la casa; solo al crear; al editar se ve la próxima vez y que se recalcula si cambia la repetición), «¿A quién le toca?» (una persona / por turnos / cualquiera). Por turnos: quién participa (casillas) y el orden con subir/bajar accesibles. Avisa si alguien de la tarea ya no está en la casa. Borrar pide confirmación y dice cuántas veces anotadas se borran con ella; sugiere pausarla.
+
+Widget (D9): «Quedan N para hoy (M atrasadas).», hasta 3 veces pendientes (primero las tuyas) con «Hecho» directo y «Deshacer», y «Ver tareas».
+
+| Estado | Hoy / Semana / Por persona | Todas las tareas | Historial | Widget |
+|---|---|---|---|---|
+| Carga | esqueleto «Cargando tareas…» | «Cargando tareas…» | «Cargando historial…» | esqueleto |
+| Vacío | sin tareas: «Aún no hay tareas» con «Crear la primera»; con tareas: «No hay tareas para hoy» | «Aún no hay tareas» con «Crear la primera» | «Nada anotado en {mes}»; con filtros, «Nada con estos filtros» con «Quitar filtros» | «Nada pendiente hoy.» |
+| Error esperado (sin conexión, 403) | aviso con «Reintentar» | aviso con «Reintentar» | aviso con «Reintentar» | aviso con «Reintentar» |
+| Error inesperado | `ErrorBoundary` | `ErrorBoundary` | `ErrorBoundary` | `ErrorBoundary` del widget |
+
+Todo lo del módulo vive en la caché bajo su casa y la página se reinicia al cambiar de casa (vista, aviso y hojas no pasan de una a otra). Crear una tarea refresca la actividad. Diseño a 375 px con objetivos táctiles de 44 px o más; los títulos largos y los nombres largos se parten en varias líneas.
+
 ## Pruebas
 
 **Servidor** (`server/internal/modules/chores/*_test.go`):
@@ -152,6 +181,10 @@ Sin título. Editar, borrar, marcar, saltar, posponer y deshacer no dejan evento
 - Personas que no son miembros en `assignee`/`rotation`; validaciones; autoría; `due_on`/`turn` no modificables por el cliente; actividad sin título; salida de un miembro.
 - Repetición (tablas en Europe/Madrid y Australia/Sydney): cada N días tarde y por adelantado, días de la semana atrasada y adelantada, mensual 31 en febrero (bisiesto y no) y abril, cambios de hora de marzo y octubre, 23:59 y 00:01 locales.
 - Turnos deterministas, saltar, posponer, deshacer (solo la última), atrasadas sin acumular y doble marca (secuencial y concurrente: una sola entrada y 409).
+
+**Web** (`web/src/modules/chores/*.test.ts(x)`, Vitest): días y meses en la zona de la casa (distinta de la del navegador) y etiquetas; resumen y validación de la repetición; estados de carga, vacío, error (sin conexión, 403, inesperado al `ErrorBoundary`) y datos de cada vista y del widget; «Te toca a ti» / «Le toca a {nombre}»; hecho, deshacer, saltar, posponer y doble marca (409); Semana y Por persona; alta por turnos con orden, mensual 31, edición con antiguos miembros; pausar, borrar con recuento; historial con «Deshacer» solo en la última; cambio de casa.
+
+**De punta a punta** (`web/e2e/chores.spec.ts`, Playwright a 375 px con dos miembros de una casa y una persona de otra): A crea una tarea diaria por turnos entre B y A; B la ve en «Hoy», la marca y el turno pasa a A (agenda: A, B, A… los días siguientes); aparece en el historial; deshacer la devuelve a hoy y a B; saltar mantiene a B; posponer la mueve a mañana sin anotarla; el widget del panel muestra las de hoy y permite «Hecho»; quien es de otra casa no ve ni abre nada (pantalla y API: listar, ver, crear, editar, borrar, agenda y acciones) y con el módulo desactivado no hay pantalla, widget ni API, y las tareas y el historial vuelven al reactivarlo.
 
 ## Fuera de alcance
 

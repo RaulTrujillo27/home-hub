@@ -21,7 +21,7 @@ const REPEAT_OPTIONS: [RepeatKind, string][] = [
 const MODES: [AssignMode, string][] = [['fixed', 'Una persona'], ['rotation', 'Por turnos'], ['anyone', 'Cualquiera']]
 
 const chip =
-  'flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3 font-medium text-slate-800 has-[:checked]:border-brand-600 has-[:checked]:bg-teal-50 has-[:checked]:text-brand-700 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-600'
+  'flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl text-center border border-slate-300 bg-white px-3 font-medium text-slate-800 has-[:checked]:border-brand-600 has-[:checked]:bg-teal-50 has-[:checked]:text-brand-700 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-600'
 
 /** Add (task = null) or edit a task: title, icon, repetition (D1), first day and who (D7). Errors inline. */
 export function TaskForm({ householdId, task, onDone, onCancel }: Props) {

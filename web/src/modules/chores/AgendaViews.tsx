@@ -111,10 +111,10 @@ function PersonList({ householdId, agenda, rowProps }: { householdId: string; ag
         const id = `chores-person-${user || 'anyone'}`
         return (
           <section key={user || 'anyone'} aria-labelledby={id} className="flex flex-col gap-2">
-            <h2 id={id} className="flex items-center gap-2 text-lg font-semibold">
+            <h2 id={id} className="flex flex-wrap items-center gap-x-2 text-lg font-semibold">
               {user ? <Avatar name={who.name} color={who.color} size="sm" /> : <span aria-hidden="true">🙌</span>}
-              <span>{user ? who.name : 'Para cualquiera'}</span>
-              <span className="text-sm font-normal text-slate-600">{`· ${items.length} esta semana`}</span>
+              <span className="min-w-0 break-words">{user ? who.name : 'Para cualquiera'}</span>
+              <span className="whitespace-nowrap text-sm font-normal text-slate-600">{`· ${items.length} esta semana`}</span>
             </h2>
             {items.length ? (
               <ul className="flex flex-col gap-2">

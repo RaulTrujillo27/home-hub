@@ -104,11 +104,15 @@ Construido en E4 (#6); detalle en [`modules/shopping.md`](modules/shopping.md).
 - Widget: pendientes de "Súper" + añadir rápido, también sin conexión.
 - Para otros módulos (`meals`): `shopping.Service` añade productos desde una receta.
 
-### 7.2 `chores` — Tareas del hogar
-- Tarea: título, icono, recurrencia (una vez / cada N días / días de la semana / mensual), modo de asignación (fijo / rotación / cualquiera), puntos opcionales.
-- Completar registra quién y cuándo; recalcula la siguiente fecha; en rotación avanza al siguiente miembro.
-- Vistas: hoy, semana, por miembro (con su color). Historial y marcador de puntos del mes.
-- Push: recordatorio de tareas de hoy (opt-in por usuario).
+### 7.2 `chores` — Tareas de la casa (repetitivas, por turnos)
+Construido en E5 (#7); detalle en [`modules/chores.md`](modules/chores.md).
+- Para que las tareas que se repiten no dependan de la memoria de nadie: qué toca hoy y esta semana, a quién le toca y quién hizo qué. **Sin puntos ni marcador**: no es una competición.
+- Tarea: título, icono opcional y repetición: cada N días (contando desde el día en que se hace), ciertos días de la semana o un día al mes (si el mes no lo tiene, el último). No hay tareas sueltas «de una vez». Primera vez: hoy por defecto.
+- A quién le toca: una persona fija, por turnos entre las personas elegidas (en el orden elegido) o cualquiera. Quien sale de la casa sale de los turnos; sin nadie, pasa a «Cualquiera».
+- «Hecho» anota quién y cuándo, calcula la siguiente vez y, por turnos, pasa a la siguiente persona después de a quien le tocaba (aunque la haga otro). «Saltar» cuenta la vez sin cambiar el turno; «Posponer» la mueve (como mucho hasta la vez siguiente). Las atrasadas no se acumulan: una sola vez pendiente por tarea. «Deshacer» la última marca devuelve fecha y turno.
+- Vistas: Hoy (atrasadas arriba), Semana y Por persona (con su color y nombre); todas las tareas (editar, pausar, borrar) e historial por mes, para siempre. Cualquier miembro lo hace todo.
+- Días en la zona horaria de la casa. Widget: las de hoy, primero las tuyas, con «Hecho» directo. Actividad: un evento al crear una tarea, sin título.
+- Fuera de alcance: puntos y marcador, tareas de una vez, modo sin conexión, subtareas, fotos y estadísticas. Los recordatorios push de las tareas de hoy llegan con E8 (`chores.DueToday`).
 
 ### 7.3 `expenses` — Gastos de la casa (registro e informe)
 Construido en E6 (#8); detalle en [`modules/expenses.md`](modules/expenses.md).
