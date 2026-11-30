@@ -61,6 +61,8 @@ func (Module) Register(app core.App) error {
 	app.OnRecordUpdate("household_modules").BindFunc(ensureDefaultsOnEnable)
 	app.OnRecordValidate(colCategories).BindFunc(validateCategory)
 	app.OnRecordValidate(colEntries).BindFunc(validateEntry)
+	// Every delete path; the hook wraps the count and the delete in one
+	// transaction (PocketBase opens its own only after OnRecordDelete).
 	app.OnRecordDelete(colCategories).BindFunc(refuseDeleteUsedCategory)
 	app.OnRecordCreateRequest(colEntries).BindFunc(createEntryRequest)
 	app.OnRecordUpdateRequest(colEntries).BindFunc(updateEntryRequest)

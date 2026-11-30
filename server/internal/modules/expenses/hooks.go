@@ -105,28 +105,38 @@ func validateCategory(e *core.RecordEvent) error {
 }
 
 // refuseDeleteUsedCategory: only empty categories can be deleted; the module
-// route moves the entries first (D2). It runs inside the delete transaction
-// (OnRecordDelete, whatever the path), so an entry created concurrently can
-// never be removed by the category's cascade (#90). When the category goes
-// because its household was deleted (cascade: the household row is already
-// gone in this transaction), its entries go too and the check is skipped.
+// route moves the entries first (D2). It is an OnRecordDelete hook, so it runs
+// on every delete path (records API, module route, model-level app.Delete).
+// PocketBase runs OnRecordDelete handlers before opening its own delete
+// transaction, so the hook opens one itself: the entry count and the delete
+// (with its cascade) happen in the same transaction, and since PocketBase
+// serializes write transactions, no entry can be created between them and
+// then removed by the category's cascade (#90). Nested transactions reuse the
+// caller's (module route, household cascade). When the category goes because
+// its household was deleted (cascade: the household row is already gone in
+// that transaction), its entries go too and the check is skipped.
 func refuseDeleteUsedCategory(e *core.RecordEvent) error {
-	household := e.Record.GetString("household")
-	_, err := e.App.FindRecordById("households", household)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
+	original := e.App
+	defer func() { e.App = original }()
+	return original.RunInTransaction(func(tx core.App) error {
+		e.App = tx
+		household := e.Record.GetString("household")
+		_, err := tx.FindRecordById("households", household)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			return e.Next()
+		case err != nil:
+			return err
+		}
+		n, err := tx.CountRecords(colEntries, dbx.HashExp{"household": household, "category": e.Record.Id})
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			return apis.NewBadRequestError("La categoría tiene gastos: bórrala desde la app para moverlos a otra categoría.", nil)
+		}
 		return e.Next()
-	case err != nil:
-		return err
-	}
-	n, err := e.App.CountRecords(colEntries, dbx.HashExp{"household": household, "category": e.Record.Id})
-	if err != nil {
-		return err
-	}
-	if n > 0 {
-		return apis.NewBadRequestError("La categoría tiene gastos: bórrala desde la app para moverlos a otra categoría.", nil)
-	}
-	return e.Next()
+	})
 }
 
 // validateEntry runs on every write of an entry, whatever the path: amount,
