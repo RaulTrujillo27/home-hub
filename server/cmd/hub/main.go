@@ -18,6 +18,7 @@ import (
 	"github.com/raultrujillo27/home-hub/server/internal/modules/board"
 	"github.com/raultrujillo27/home-hub/server/internal/modules/chores"
 	"github.com/raultrujillo27/home-hub/server/internal/modules/expenses"
+	"github.com/raultrujillo27/home-hub/server/internal/modules/meals"
 	"github.com/raultrujillo27/home-hub/server/internal/modules/shopping"
 	"github.com/raultrujillo27/home-hub/server/internal/webui"
 )
@@ -27,6 +28,7 @@ var registered = []modules.Module{
 	board.Module{},
 	chores.Module{},
 	expenses.Module{},
+	meals.Module{},
 	shopping.Module{},
 }
 
