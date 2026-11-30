@@ -7,7 +7,7 @@ Criterios para puntuar cada dimensión de una issue. Valores numéricos y fórmu
 | Nivel | Significado | Ejemplos de este dominio |
 |---|---|---|
 | `low` | Molestia menor o mejora cosmética; casi nadie lo nota | Cambiar el icono por defecto de una lista; texto de un botón poco claro |
-| `medium` | Una función útil falla o falta para parte de los usuarios, hay alternativa | No se puede reordenar categorías de la lista de la compra; el marcador de puntos de `chores` no se actualiza hasta recargar |
+| `medium` | Una función útil falla o falta para parte de los usuarios, hay alternativa | No se puede reordenar categorías de la lista de la compra; el historial de `chores` no muestra una marca nueva hasta recargar |
 | `high` | Una función principal queda inutilizable o los datos salen erróneos para muchas casas | La lista de la compra offline pierde ítems al sincronizar; el informe de `expenses` no cuadra con la suma de los gastos del mes |
 | `critical` | Fuga entre casas, pérdida de datos, registro abierto, app inaccesible | Un usuario de otra casa puede listar gastos (aislamiento roto); `/api/hub/join` acepta códigos caducados; el backup no restaura |
 

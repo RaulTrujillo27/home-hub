@@ -34,7 +34,7 @@ export function ChoresWidget({ householdId }: WidgetProps) {
           </p>
           <ul aria-label="Tareas de hoy" className="flex flex-col gap-2">
             {mineFirst.map((i) => (
-              <AgendaRow key={`${i.task}-${i.day}`} householdId={householdId} item={i} today={q.data.today} actions={actions} me={userId} />
+              <AgendaRow key={`${i.task}-${i.day}`} householdId={householdId} item={i} today={q.data.today} actions={actions} />
             ))}
           </ul>
         </>

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Avatar } from '../../ui/Avatar'
 import { Button } from '../../ui/Button'
 import { Field } from '../../ui/form'
+import { useMembership } from '../contract'
 import { choresErrorMessage, isStatus, type AgendaItem } from './api'
 import { overdueLabel, relativeDay } from './days'
 import { postponeDefault, toDayPhrase, usePersonName, type ChoreActions } from './hooks'
@@ -57,14 +58,14 @@ type RowProps = {
   showWho?: boolean
   /** Show the day (Por persona). */
   showDay?: boolean
-  /** The current user: "Te toca a ti" (widget). */
-  me?: string
   onMenu?: (item: AgendaItem) => void
 }
 
 /** A vez: icon, title, when and who (color and name), and "Hecho" + menu when it is the pending one. */
-export function AgendaRow({ householdId, item, today, actions, showWho = true, showDay = false, me, onMenu }: RowProps) {
+export function AgendaRow({ householdId, item, today, actions, showWho = true, showDay = false, onMenu }: RowProps) {
   const personName = usePersonName(householdId)
+  // "Te toca a ti" for the current user, "Le toca a {nombre}" for the others (page and widget alike).
+  const { userId } = useMembership(householdId)
   const who = personName(item.assignee)
   const busy = actions.busy === item.task
   const when = item.overdue ? overdueLabel(item.day, today) : showDay ? relativeDay(item.day, today) : ''
@@ -73,13 +74,13 @@ export function AgendaRow({ householdId, item, today, actions, showWho = true, s
       <span aria-hidden="true" className="text-2xl">{item.icon || '🧹'}</span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <p className="break-words font-semibold text-slate-900">{item.title}</p>
-        {when && <p className={`text-sm ${item.overdue ? 'font-semibold text-red-700' : 'text-slate-600'}`}>{when}</p>}
+        {when && <p className={`text-sm first-letter:uppercase ${item.overdue ? 'font-semibold text-red-700' : 'text-slate-600'}`}>{when}</p>}
         {showWho && (
           <p className="flex items-center gap-1.5 text-sm text-slate-700">
             {item.assignee ? (
               <>
                 <Avatar name={who.name} color={who.color} size="sm" />
-                <span>{me && item.assignee === me ? 'Te toca a ti' : `Le toca a ${who.name}`}</span>
+                <span>{item.assignee === userId ? 'Te toca a ti' : `Le toca a ${who.name}`}</span>
               </>
             ) : (
               <span>Cualquiera</span>
