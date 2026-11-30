@@ -1,0 +1,367 @@
+package chores
+
+import (
+	"cmp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/pocketbase/dbx"
+	"github.com/pocketbase/pocketbase/apis"
+	"github.com/pocketbase/pocketbase/core"
+)
+
+// History kinds.
+const (
+	KindDone    = "done"
+	KindSkipped = "skipped"
+)
+
+const (
+	msgTaskNotFound = "La tarea no existe."
+	msgStale        = "Esta tarea ya estaba hecha o ha cambiado. Actualiza la lista."
+	msgBadVez       = "Indica qué vez estás marcando."
+)
+
+// errStale is the 409 when the vez sent is no longer the pending one (double
+// tap, or someone else was faster): nothing is written.
+func errStale() error { return apis.NewApiError(409, msgStale, nil) }
+
+// MarkResult is the answer of done and skip: the task as it is now and the
+// history entry written.
+type MarkResult struct {
+	Task       *core.Record `json:"task"`
+	Completion *core.Record `json:"completion"`
+}
+
+// resolveDay reads the vez sent by the client: "YYYY-MM-DD" (household-local
+// day) or a stored datetime (its local day).
+func resolveDay(s string, loc *time.Location) (Day, bool) {
+	if d, ok := ParseDay(s); ok {
+		return d, true
+	}
+	if len(s) < len(time.DateOnly) {
+		return Day{}, false
+	}
+	t, err := time.Parse("2006-01-02 15:04:05.000Z", s)
+	if err != nil {
+		if t, err = time.Parse(time.RFC3339, s); err != nil {
+			return Day{}, false
+		}
+	}
+	return DayIn(t, loc), true
+}
+
+// pendingTask loads, inside tx, the task of the household (404 otherwise) and
+// checks that dueOn is still its pending vez (409 otherwise).
+func pendingTask(tx core.App, householdID, taskID, dueOn string, loc *time.Location) (*core.Record, Day, error) {
+	task, err := findInHousehold(tx, colTasks, householdID, taskID)
+	if err != nil {
+		return nil, Day{}, err
+	}
+	if task == nil {
+		return nil, Day{}, apis.NewNotFoundError(msgTaskNotFound, nil)
+	}
+	vez, ok := resolveDay(strings.TrimSpace(dueOn), loc)
+	if !ok {
+		return nil, Day{}, apis.NewBadRequestError(msgBadVez, nil)
+	}
+	if task.GetBool("paused") {
+		return nil, Day{}, apis.NewBadRequestError("La tarea está en pausa.", nil)
+	}
+	due := DayIn(task.GetDateTime("due_on").Time(), loc)
+	if vez != due {
+		return nil, Day{}, errStale()
+	}
+	return task, due, nil
+}
+
+// Mark records the pending vez dueOn of a task as done or skipped by actorID
+// at now, in one transaction (D2, D3, D5, D6): it writes the history entry
+// (who did it, whose it was, which vez, the previous state for undo) and
+// schedules the next vez. Done passes the turn to the next person after
+// whose it was; skipped keeps it. If dueOn is not the pending vez any more,
+// 409 and nothing changes. The caller authorizes.
+func Mark(app core.App, householdID, taskID, dueOn, kind, actorID string, now time.Time) (*MarkResult, error) {
+	res := &MarkResult{}
+	err := app.RunInTransaction(func(tx core.App) error {
+		loc, err := householdLocation(tx, householdID)
+		if err != nil {
+			return err
+		}
+		task, due, err := pendingTask(tx, householdID, taskID, dueOn, loc)
+		if err != nil {
+			return err
+		}
+		members, err := memberSet(tx, householdID)
+		if err != nil {
+			return err
+		}
+		dueTo := responsible(task, members)
+		collection, err := tx.FindCachedCollectionByNameOrId(colCompletions)
+		if err != nil {
+			return err
+		}
+		c := core.NewRecord(collection)
+		c.Load(map[string]any{
+			"household":   householdID,
+			"task":        task.Id,
+			"task_title":  task.GetString("title"),
+			"kind":        kind,
+			"done_by":     actorID,
+			"due_to":      dueTo,
+			"due_on":      task.GetDateTime("due_on"),
+			"done_at":     now.UTC(),
+			"prev_due_on": task.GetDateTime("due_on"),
+			"prev_turn":   task.GetString("turn"),
+		})
+		if err := tx.Save(c); err != nil {
+			return err
+		}
+		task.Set("due_on", ruleOf(task).Next(due, DayIn(now, loc)).Stored(loc))
+		if kind == KindDone && task.GetString("assign_mode") == AssignRotation {
+			task.Set("turn", nextTurn(task.GetStringSlice("rotation"), dueTo, members))
+		}
+		if err := tx.Save(task); err != nil {
+			return err
+		}
+		res.Task, res.Completion = task, c
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+// Postpone moves the pending vez dueOn to the day to ("" = the day after the
+// vez or after today, whichever is later), keeping the person and writing no
+// history (D6). to must be after the vez, not before today and at most the
+// vez that would follow it. The caller authorizes.
+func Postpone(app core.App, householdID, taskID, dueOn, to string, now time.Time) (*core.Record, error) {
+	var out *core.Record
+	err := app.RunInTransaction(func(tx core.App) error {
+		loc, err := householdLocation(tx, householdID)
+		if err != nil {
+			return err
+		}
+		task, due, err := pendingTask(tx, householdID, taskID, dueOn, loc)
+		if err != nil {
+			return err
+		}
+		today := DayIn(now, loc)
+		from := maxDay(due, today)
+		target := from.AddDays(1)
+		if to = strings.TrimSpace(to); to != "" {
+			var ok bool
+			if target, ok = ParseDay(to); !ok {
+				return apis.NewBadRequestError("Elige un día válido.", nil)
+			}
+		}
+		limit := ruleOf(task).Next(due, from)
+		if !target.After(due) || target.Before(today) || target.After(limit) {
+			return apis.NewBadRequestError("Elige un día entre hoy y la siguiente vez, después de la fecha prevista.", nil)
+		}
+		task.Set("due_on", target.Stored(loc))
+		if err := tx.Save(task); err != nil {
+			return err
+		}
+		out = task
+		return nil
+	})
+	return out, err
+}
+
+// Undo removes a history entry and restores the due day and turn the task
+// had before it (D13). Only the last entry of each task can be undone (409
+// otherwise). The caller authorizes.
+func Undo(app core.App, householdID, taskID, completionID string) (*core.Record, error) {
+	if strings.TrimSpace(completionID) == "" {
+		return nil, apis.NewBadRequestError("Indica qué marca quieres deshacer.", nil)
+	}
+	var out *core.Record
+	err := app.RunInTransaction(func(tx core.App) error {
+		task, err := findInHousehold(tx, colTasks, householdID, taskID)
+		if err != nil {
+			return err
+		}
+		if task == nil {
+			return apis.NewNotFoundError(msgTaskNotFound, nil)
+		}
+		c, err := findInHousehold(tx, colCompletions, householdID, completionID)
+		if err != nil {
+			return err
+		}
+		if c == nil || c.GetString("task") != task.Id {
+			return apis.NewNotFoundError("Esa marca ya no existe.", nil)
+		}
+		last, err := lastCompletion(tx, householdID, task.Id)
+		if err != nil {
+			return err
+		}
+		if last.Id != c.Id {
+			return apis.NewApiError(409, "Solo se puede deshacer la última marca de cada tarea.", nil)
+		}
+		if prev := c.GetDateTime("prev_due_on"); !prev.IsZero() {
+			task.Set("due_on", prev)
+		}
+		task.Set("turn", c.GetString("prev_turn"))
+		if err := tx.Save(task); err != nil {
+			return err
+		}
+		if err := tx.Delete(c); err != nil {
+			return err
+		}
+		out = task
+		return nil
+	})
+	return out, err
+}
+
+func lastCompletion(app core.App, householdID, taskID string) (*core.Record, error) {
+	var rows []*core.Record
+	err := app.RecordQuery(colCompletions).
+		AndWhere(dbx.HashExp{"household": householdID, "task": taskID}).
+		OrderBy("done_at DESC", "created DESC", "rowid DESC").
+		Limit(1).
+		All(&rows)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, apis.NewNotFoundError("Esa marca ya no existe.", nil)
+	}
+	return rows[0], nil
+}
+
+// AgendaItem is one vez of a task: the pending one (Pending, Overdue when
+// its day is before today) or a projected one, assuming each is done on its
+// day. Assignee is whose turn it would be ("" = anyone).
+type AgendaItem struct {
+	Task       string `json:"task"`
+	Title      string `json:"title"`
+	Icon       string `json:"icon"`
+	Day        string `json:"day"`
+	DueOn      string `json:"due_on"`
+	AssignMode string `json:"assign_mode"`
+	Assignee   string `json:"assignee"`
+	Pending    bool   `json:"pending"`
+	Overdue    bool   `json:"overdue"`
+}
+
+// Agenda is the answer of GET …/agenda.
+type Agenda struct {
+	From     string       `json:"from"`
+	To       string       `json:"to"`
+	Today    string       `json:"today"`
+	Timezone string       `json:"timezone"`
+	Items    []AgendaItem `json:"items"`
+}
+
+// BuildAgenda projects the veces of the household's active tasks between
+// from and to ("YYYY-MM-DD", both included, at most MaxAgendaDays; from
+// defaults to today and to to from+6). An overdue pending vez is listed once
+// (D3), when today is in the range. Paused tasks are left out (D12). The
+// caller authorizes.
+func BuildAgenda(app core.App, householdID, from, to string, now time.Time) (*Agenda, error) {
+	loc, err := householdLocation(app, householdID)
+	if err != nil {
+		return nil, err
+	}
+	today := DayIn(now, loc)
+	start, end := today, Day{}
+	bad := apis.NewBadRequestError("El periodo no es válido.", nil)
+	if from != "" {
+		var ok bool
+		if start, ok = ParseDay(from); !ok {
+			return nil, bad
+		}
+	}
+	// A start far from today would only make the projection walk (and is
+	// never needed by the web).
+	if start.Before(today.AddDays(-MaxAgendaOffset)) || start.After(today.AddDays(MaxAgendaOffset)) {
+		return nil, bad
+	}
+	end = start.AddDays(6)
+	if to != "" {
+		var ok bool
+		if end, ok = ParseDay(to); !ok {
+			return nil, bad
+		}
+	}
+	if end.Before(start) || end.After(start.AddDays(MaxAgendaDays-1)) {
+		return nil, apis.NewBadRequestError("El periodo debe ser de 1 a 31 días.", nil)
+	}
+	items, err := project(app, householdID, loc, today, start, end)
+	if err != nil {
+		return nil, err
+	}
+	return &Agenda{From: start.String(), To: end.String(), Today: today.String(), Timezone: loc.String(), Items: items}, nil
+}
+
+// DueToday is what is due today in the household, and whose it is: the
+// pending vez of each active task due today or overdue. For reminders (E8).
+func DueToday(app core.App, householdID string, now time.Time) ([]AgendaItem, error) {
+	loc, err := householdLocation(app, householdID)
+	if err != nil {
+		return nil, err
+	}
+	today := DayIn(now, loc)
+	items, err := project(app, householdID, loc, today, today, today)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(items, func(it AgendaItem) bool { return !it.Pending }), nil
+}
+
+// project lists the veces in [start, end] of every active task.
+func project(app core.App, householdID string, loc *time.Location, today, start, end Day) ([]AgendaItem, error) {
+	tasks, err := app.FindAllRecords(colTasks, dbx.HashExp{"household": householdID, "paused": false})
+	if err != nil {
+		return nil, err
+	}
+	members, err := memberSet(app, householdID)
+	if err != nil {
+		return nil, err
+	}
+	items := []AgendaItem{}
+	for _, t := range tasks {
+		rule := ruleOf(t)
+		rotation := t.GetStringSlice("rotation")
+		mode := t.GetString("assign_mode")
+		who := responsible(t, members)
+		day := DayIn(t.GetDateTime("due_on").Time(), loc)
+		// Each step moves at least one day, so this ends.
+		for pending := true; !day.After(end); pending = false {
+			overdue := pending && day.Before(today)
+			in := !day.Before(start)
+			if overdue {
+				in = !today.Before(start) && !today.After(end)
+			}
+			if in {
+				items = append(items, AgendaItem{
+					Task: t.Id, Title: t.GetString("title"), Icon: t.GetString("icon"),
+					Day: day.String(), DueOn: day.Stored(loc).Format("2006-01-02 15:04:05.000Z"),
+					AssignMode: mode, Assignee: who, Pending: pending, Overdue: overdue,
+				})
+			}
+			day = rule.Next(day, maxDay(day, today))
+			if mode == AssignRotation {
+				who = nextTurn(rotation, who, members)
+			}
+			// Every N days: jump straight to the first vez from start.
+			if rule.Repeat == RepeatEveryDays && day.Before(start) {
+				n := max(rule.IntervalDays, 1)
+				k := (daysBetween(day, start) + n - 1) / n
+				day = day.AddDays(k * n)
+				if mode == AssignRotation {
+					who = advanceTurn(rotation, who, members, k)
+				}
+			}
+		}
+	}
+	slices.SortFunc(items, func(a, b AgendaItem) int {
+		return cmp.Or(cmp.Compare(a.Day, b.Day), cmp.Compare(a.Title, b.Title), cmp.Compare(a.Task, b.Task))
+	})
+	return items, nil
+}
