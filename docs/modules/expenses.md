@@ -55,7 +55,7 @@ Todas las reglas parten de `rules.ModuleMember("household", "expenses")`: miembr
 | `expense_categories` | miembros | crear, renombrar, cambiar icono y orden; `household` e `is_default` no cambian; «Otros» no se borra; una categoría **con gastos** no se borra por aquí (400), solo con la ruta del módulo |
 | `expense_entries` | miembros | crear, editar y borrar; `household` no cambia (tampoco a otra casa del mismo usuario) |
 
-Además, hooks del modelo validan, venga de donde venga el cambio: importe, descripción, fecha, categoría de la misma casa, `paid_by` miembro y que `household` y `created_by` no cambien.
+Además, hooks del modelo validan, venga de donde venga el cambio: importe, descripción, fecha, categoría de la misma casa, `paid_by` miembro y que `household` y `created_by` no cambien (400). Al borrar una categoría, venga de donde venga el borrado, un hook abre una transacción en la que cuenta sus gastos y, si no tiene, la borra. Como las escrituras se hacen de una en una, ningún gasto puede crearse entre el recuento y el borrado: borrar una categoría nunca borra un gasto, ni siquiera si se crea uno a la vez. La comprobación solo se omite cuando la categoría se borra porque se ha borrado su casa (y entonces sus gastos se borran también).
 
 ## API
 
@@ -68,6 +68,7 @@ Lectura y escritura de categorías y gastos con la API de registros (`/api/colle
 - «La persona que pagó debe ser miembro de la casa.»
 - «El nombre de la categoría es obligatorio.» · «… no puede superar 40 caracteres.» · «Ya existe una categoría con ese nombre.» · «El orden de la categoría no es válido.» · «El icono no es válido.»
 - «La categoría tiene gastos: bórrala desde la app para moverlos a otra categoría.»
+- «La casa de un gasto no se puede cambiar.» · «Quién creó un gasto no se puede cambiar.» · «La casa de una categoría no se puede cambiar.»
 
 Rutas propias bajo `/api/m/expenses/households/{householdId}` (`modules.Routes`): sin sesión → 401; sin membership o módulo desactivado → 403; límite de peticiones por persona del núcleo. Solo devuelven datos de la casa de la ruta.
 

@@ -122,7 +122,8 @@ Añadir, editar, marcar o borrar productos sueltos no deja evento. Los resúmene
 
 Los productos se cambian solo por `POST …/sync` (contrato completo en [ARCHITECTURE §7.1](../ARCHITECTURE.md#71-contrato-de-sincronización-post-apimshoppinghouseholdshouseholdidsync)). Resumen de las reglas:
 
-- **Sin duplicados.** El id del producto y el de cada operación los genera el cliente; reenviar una operación o crear dos veces el mismo id no tiene efecto (`already_applied`). Un lote cortado a medias se reenvía sin riesgo.
+- **Sin duplicados.** El id del producto y el de cada operación los genera el cliente; reenviar una operación o crear dos veces el mismo id no tiene efecto (`already_applied`), también si la misma operación llega dos veces a la vez. Un lote cortado a medias se reenvía sin riesgo.
+- **Id de otra casa.** Crear con el id de un producto de otra casa responde exactamente igual que un id mal formado («El identificador del producto no es válido.», sin datos). Que el id ya esté en uso sigue distinguiéndose de un id libre (que se crea); es un riesgo aceptado: los ids son aleatorios de 15 caracteres, no se pueden enumerar y no se filtra nada del producto.
 - **Último en escribir gana por campo**, en orden de llegada al servidor (nunca por el reloj del móvil): dos ediciones de campos distintos se combinan; del mismo campo gana la última en llegar.
 - **Marcado gana sobre desmarcado no visto.** Si uno marca y otro, sin haberlo visto, desmarca, queda marcado. Un desmarcado hecho después de ver el marcado sí se aplica.
 - **Borrado gana sobre edición (D1).** La edición de un producto ya borrado se rechaza y la web avisa «Ana borró «leche»».

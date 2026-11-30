@@ -7,6 +7,7 @@ import (
 	"regexp"
 
 	"github.com/pocketbase/dbx"
+	validation "github.com/pocketbase/ozzo-validation/v4"
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/types"
@@ -124,8 +125,17 @@ func applyOp(app core.App, household, actor string, op SyncOp) (SyncResult, erro
 		}
 		return logOp(tx, household, actor, op)
 	})
+	if errors.Is(err, errOpLogged) {
+		// The same opId was applied concurrently by another request (it won
+		// the unique index): this one rolled back, the client's intent holds.
+		res = SyncResult{OpID: op.OpID, Status: StatusAlreadyApplied}
+		err = fillState(app, household, op.ID, &res)
+	}
 	return res, err
 }
+
+// errOpLogged: logOp lost a race on the (household, user, op_id) index.
+var errOpLogged = errors.New("shopping: sync operation already logged")
 
 func opApplied(app core.App, household, actor, opID string) (bool, error) {
 	_, err := app.FindFirstRecordByFilter(colOps, "household = {:h} && user = {:u} && op_id = {:o}",
@@ -143,7 +153,14 @@ func logOp(app core.App, household, actor string, op SyncOp) error {
 	}
 	r := core.NewRecord(c)
 	r.Load(map[string]any{"household": household, "user": actor, "op_id": op.OpID, "item": op.ID, "kind": op.Type})
-	return app.Save(r)
+	err = app.Save(r)
+	var verrs validation.Errors
+	if errors.As(err, &verrs) {
+		if e, ok := verrs["op_id"].(validation.Error); ok && e.Code() == "validation_not_unique" {
+			return errOpLogged
+		}
+	}
+	return err
 }
 
 // tombstone returns who deleted item id in the household through sync, if
