@@ -255,3 +255,43 @@ func TestTags(t *testing.T) {
 		t.Fatalf("tags B: %d %s", status, body)
 	}
 }
+
+// A household has at most meals.MaxRecipes recipes; other houses are not
+// affected. Tags are read even from recipes without tags (NULL column).
+func TestRecipeCapPerHousehold(t *testing.T) {
+	w := mealsWorld(t, true)
+	a := newAPI(t, w)
+	// House A has 2 recipes: fill it up to the cap, without tags.
+	if _, err := a.app.DB().NewQuery(`
+		WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {:count})
+		INSERT INTO meals_recipes (id, household, title, servings)
+		SELECT printf('fill%011d', i), {:h}, 'Relleno', 2 FROM n`).
+		Bind(dbx.Params{"count": meals.MaxRecipes - 2, "h": coretest.HouseA}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+	status, body := a.do(http.MethodPost, recipesURL, coretest.Alice, newRecipe(nil))
+	if status != 400 || !strings.Contains(body, "Esta casa ya tiene el máximo de 2000 recetas.") {
+		t.Fatalf("over the cap: %d %s", status, body)
+	}
+	if n := a.count("meals_recipes", dbx.HashExp{"household": coretest.HouseA}); n != meals.MaxRecipes {
+		t.Fatalf("recipes in A = %d", n)
+	}
+	if status, body := a.do(http.MethodPost, recipesURL, coretest.Bob, newRecipe(map[string]any{"household": coretest.HouseB})); status != 200 {
+		t.Fatalf("B is not capped: %d %s", status, body)
+	}
+	if status, body := a.do(http.MethodGet, routeURL(coretest.HouseA, "/tags"), coretest.Alice, nil); status != 200 || !strings.Contains(body, `"tags":["cuchara","invierno"]`) {
+		t.Fatalf("tags with NULL rows: %d %s", status, body)
+	}
+}
+
+// JSON fields above their size are refused before being parsed, even if
+// they would shrink after normalization.
+func TestRecipeJSONSizeBeforeParsing(t *testing.T) {
+	w := mealsWorld(t, true)
+	a := newAPI(t, w)
+	padded := "a" + strings.Repeat(" ", 4100) + "b"
+	status, body := a.do(http.MethodPost, recipesURL, coretest.Alice, newRecipe(map[string]any{"tags": []string{padded}}))
+	if status != 400 || !strings.Contains(body, "Las etiquetas no son válidas.") {
+		t.Fatalf("oversized tags: %d %.300s", status, body)
+	}
+}

@@ -1,6 +1,7 @@
 package meals
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -299,17 +300,19 @@ const MaxTagSuggestions = 50
 // Tags returns the tags used in the household's recipes (D9), most used
 // first, then alphabetically.
 func Tags(app core.App, household string) ([]string, error) {
-	recipes, err := app.FindAllRecords(colRecipes, dbx.HashExp{"household": household})
-	if err != nil {
+	// Only the tags column (NULL for recipes saved without tags).
+	var rows []sql.NullString
+	if err := app.DB().Select("tags").From(colRecipes).Where(dbx.HashExp{"household": household}).Column(&rows); err != nil {
 		return nil, err
 	}
 	uses := map[string]int{}
-	for _, r := range recipes {
+	for _, raw := range rows {
+		if !raw.Valid || raw.String == "" {
+			continue
+		}
 		var tags []string
-		if raw := r.GetString("tags"); raw != "" {
-			if err := json.Unmarshal([]byte(raw), &tags); err != nil {
-				return nil, fmt.Errorf("meals: tags of recipe %s: %w", r.Id, err)
-			}
+		if err := json.Unmarshal([]byte(raw.String), &tags); err != nil {
+			return nil, fmt.Errorf("meals: tags of a recipe of %s: %w", household, err)
 		}
 		for _, t := range tags {
 			uses[t]++

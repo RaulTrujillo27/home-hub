@@ -5,9 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
-	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -24,8 +22,8 @@ import (
 
 // validateRecipe runs on every validated write of a recipe, whatever the
 // path: household and created_by never change; title, servings, time,
-// ingredients (D2), steps, tags (D9), source URL and photo (D1) are checked
-// and normalized.
+// ingredients (D2), steps, tags (D9) and source URL are checked and
+// normalized.
 func validateRecipe(e *core.RecordEvent) error {
 	r := e.Record
 	if err := checkImmutable(r); err != nil {
@@ -60,9 +58,6 @@ func validateRecipe(e *core.RecordEvent) error {
 	source := strings.TrimSpace(r.GetString("source_url"))
 	r.Set("source_url", source)
 	if err := checkSourceURL(source); err != nil {
-		return err
-	}
-	if err := checkPhotos(r); err != nil {
 		return err
 	}
 	return e.Next()
@@ -104,8 +99,9 @@ func hasControl(s, allowed string) bool {
 	return strings.IndexFunc(s, func(r rune) bool { return unicode.IsControl(r) && !strings.ContainsRune(allowed, r) }) >= 0
 }
 
-// jsonList decodes a JSON field value into a list ("" or null: empty).
-func jsonList(v any) ([]json.RawMessage, bool) {
+// jsonList decodes a JSON field value into a list ("" or null: empty). Raw
+// input above maxBytes (the field's MaxSize) is refused before parsing.
+func jsonList(v any, maxBytes int) ([]json.RawMessage, bool) {
 	var raw []byte
 	switch x := v.(type) {
 	case nil:
@@ -120,6 +116,9 @@ func jsonList(v any) ([]json.RawMessage, bool) {
 			return nil, false
 		}
 		raw = b
+	}
+	if len(raw) > maxBytes {
+		return nil, false
 	}
 	if s := strings.TrimSpace(string(raw)); s == "" || s == "null" {
 		return nil, true
@@ -146,7 +145,7 @@ type ingredientInput struct {
 // (checked; the quantity rounded to 3 decimals, 0 = no quantity).
 func normalizeIngredients(v any) ([]Ingredient, error) {
 	invalid := apis.NewBadRequestError("Los ingredientes no son válidos.", nil)
-	list, ok := jsonList(v)
+	list, ok := jsonList(v, maxIngredientsJSON)
 	if !ok {
 		return nil, invalid
 	}
@@ -214,7 +213,7 @@ func manualIngredient(text string, in ingredientInput) (Ingredient, error) {
 
 // normalizeSteps: trimmed strings (line breaks allowed), blank ones dropped.
 func normalizeSteps(v any) ([]string, error) {
-	list, ok := stringList(v)
+	list, ok := stringList(v, maxStepsJSON)
 	if !ok {
 		return nil, apis.NewBadRequestError("Los pasos no son válidos.", nil)
 	}
@@ -241,7 +240,7 @@ func normalizeSteps(v any) ([]string, error) {
 // normalizeTags (D9): lower case, single spaces, no duplicates, blank ones
 // dropped.
 func normalizeTags(v any) ([]string, error) {
-	list, ok := stringList(v)
+	list, ok := stringList(v, maxTagsJSON)
 	if !ok {
 		return nil, apis.NewBadRequestError("Las etiquetas no son válidas.", nil)
 	}
@@ -265,8 +264,8 @@ func normalizeTags(v any) ([]string, error) {
 	return out, nil
 }
 
-func stringList(v any) ([]string, bool) {
-	list, ok := jsonList(v)
+func stringList(v any, maxBytes int) ([]string, bool) {
+	list, ok := jsonList(v, maxBytes)
 	if !ok {
 		return nil, false
 	}
@@ -287,33 +286,6 @@ func checkSourceURL(s string) error {
 	u, err := url.Parse(s)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || hasControl(s, "") || utf8.RuneCountInString(s) > MaxSourceURL {
 		return apis.NewBadRequestError("La web de origen debe ser una dirección http o https.", nil)
-	}
-	return nil
-}
-
-// checkPhotos (D1): a new photo is at most 5 MB and really a JPEG, PNG or
-// WebP (by content, not by name). The file field checks it again.
-func checkPhotos(r *core.Record) error {
-	for _, f := range r.GetUnsavedFiles("photo") {
-		if f.Size > MaxPhotoBytes {
-			return apis.NewBadRequestError("La foto no puede superar 5 MB.", nil)
-		}
-		rc, err := f.Reader.Open()
-		if err != nil {
-			return err
-		}
-		head := make([]byte, 512)
-		n, err := io.ReadFull(rc, head)
-		closeErr := rc.Close()
-		if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
-			return err
-		}
-		if closeErr != nil {
-			return closeErr
-		}
-		if !slices.Contains(photoTypes, http.DetectContentType(head[:n])) {
-			return apis.NewBadRequestError("La foto debe ser JPEG, PNG o WebP.", nil)
-		}
 	}
 	return nil
 }
@@ -382,8 +354,8 @@ func validateEntry(e *core.RecordEvent) error {
 	return e.Next()
 }
 
-// createRecipeRequest sets the authorship from the session and saves the
-// recipe with its "recipe_created" event, without title (D13), in the same
+// createRecipeRequest sets the authorship from the session, refuses a new
+// recipe when the household has MaxRecipes, and saves the recipe with its "recipe_created" event, without title (D13), in the same
 // transaction.
 func createRecipeRequest(e *core.RecordRequestEvent) error {
 	r := e.Record
@@ -392,6 +364,14 @@ func createRecipeRequest(e *core.RecordRequestEvent) error {
 	r.Set("updated_by", actor)
 	return e.App.RunInTransaction(func(tx core.App) error {
 		e.App = tx
+		// Inside the transaction: writes are serialized, so the cap holds.
+		n, err := tx.CountRecords(colRecipes, dbx.HashExp{"household": r.GetString("household")})
+		if err != nil {
+			return err
+		}
+		if n >= MaxRecipes {
+			return apis.NewBadRequestError(fmt.Sprintf("Esta casa ya tiene el máximo de %d recetas.", MaxRecipes), nil)
+		}
 		if err := e.Next(); err != nil {
 			return err
 		}

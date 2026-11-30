@@ -41,8 +41,8 @@ func TestMealsMenuEntriesIsolation(t *testing.T) {
 	})
 }
 
-// Module disabled in A: nothing is readable or writable (generic API, /api/m
-// and the photo), and everything is back intact after re-enabling.
+// Module disabled in A: nothing is readable or writable (generic API and
+// /api/m), and everything is back intact after re-enabling.
 func TestMealsDisabledBlocksEverything(t *testing.T) {
 	w := mealsWorld(t, false)
 	a := newAPI(t, w)

@@ -12,11 +12,18 @@ const (
 	colEntries = "meals_menu_entries"
 )
 
+// Sizes (bytes) of the JSON fields, also checked by the hooks before parsing.
+const (
+	maxIngredientsJSON = 256 << 10
+	maxStepsJSON       = 1 << 20
+	maxTagsJSON        = 4000
+)
+
 // textPattern: at least one non-blank character and no control characters.
 const textPattern = `^[^\p{Cc}]*\S[^\p{Cc}]*$`
 
 // Rules (all on top of rules.ModuleMember, so a disabled module blocks
-// everything, the photo included): any member creates, edits and deletes
+// everything): any member creates, edits and deletes
 // recipes and dishes (D6); nothing changes household; created_by/updated_by
 // are set by the hooks whatever the body says; a dish only points to a
 // recipe of its own household (hook).
@@ -59,16 +66,14 @@ func collectionsUp(app core.App) error {
 	recipes.Fields.Add(
 		household(),
 		&core.TextField{Name: "title", Required: true, Max: MaxTitle, Pattern: textPattern},
-		// D1: one protected photo (downloaded only with a file token of
-		// someone who can view the recipe), type checked by content.
-		&core.FileField{Name: "photo", MaxSelect: 1, MaxSize: MaxPhotoBytes, MimeTypes: photoTypes, Thumbs: photoThumbs, Protected: true},
 		&core.NumberField{Name: "servings", Required: true, OnlyInt: true, Min: types.Pointer(1.0), Max: types.Pointer(float64(MaxServings))},
 		&core.NumberField{Name: "total_minutes", OnlyInt: true, Min: types.Pointer(0.0), Max: types.Pointer(float64(MaxMinutes))},
 		// D2: [{text, quantity, unit, name}], normalized by the hook.
-		&core.JSONField{Name: "ingredients", MaxSize: 256 << 10},
+		&core.JSONField{Name: "ingredients", MaxSize: maxIngredientsJSON},
 		// ["paso", …] and D9: ["etiqueta", …], normalized by the hook.
-		&core.JSONField{Name: "steps", MaxSize: 1 << 20},
-		&core.JSONField{Name: "tags", MaxSize: 4000},
+		&core.JSONField{Name: "steps", MaxSize: maxStepsJSON},
+		&core.JSONField{Name: "tags", MaxSize: maxTagsJSON},
+		// Where the recipe came from, pasted by the user (never fetched).
 		&core.TextField{Name: "source_url", Max: MaxSourceURL},
 		user("created_by"),
 		user("updated_by"),

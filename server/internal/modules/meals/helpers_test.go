@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
-	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -161,41 +160,6 @@ func (a *api) send(req *http.Request, user string) (int, string) {
 	rec := httptest.NewRecorder()
 	a.mux.ServeHTTP(rec, req)
 	return rec.Code, rec.Body.String()
-}
-
-// multipart sends fields (JSON-encoded unless strings) and one photo.
-func (a *api) multipart(method, url, user string, fields map[string]any, filename string, photo []byte) (int, string) {
-	a.t.Helper()
-	var buf bytes.Buffer
-	mw := multipart.NewWriter(&buf)
-	for k, v := range fields {
-		s, ok := v.(string)
-		if !ok {
-			b, err := json.Marshal(v)
-			if err != nil {
-				a.t.Fatal(err)
-			}
-			s = string(b)
-		}
-		if err := mw.WriteField(k, s); err != nil {
-			a.t.Fatal(err)
-		}
-	}
-	if photo != nil {
-		fw, err := mw.CreateFormFile("photo", filename)
-		if err != nil {
-			a.t.Fatal(err)
-		}
-		if _, err := fw.Write(photo); err != nil {
-			a.t.Fatal(err)
-		}
-	}
-	if err := mw.Close(); err != nil {
-		a.t.Fatal(err)
-	}
-	req := httptest.NewRequest(method, url, &buf)
-	req.Header.Set("content-type", mw.FormDataContentType())
-	return a.send(req, user)
 }
 
 func (a *api) mustJSON(body string, out any) {
