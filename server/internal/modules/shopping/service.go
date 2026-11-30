@@ -45,6 +45,31 @@ type Service interface {
 	// called inside one. Errors are *router.ApiError with a Spanish message
 	// (403 no access or module disabled, 400 invalid input) or unexpected.
 	AddItems(app core.App, in AddItemsInput) ([]string, error)
+	// Lists returns the household's lists ordered by position (the default
+	// list is the one with IsDefault). Read-only: it never creates the
+	// default list. Same authorization and errors as AddItems.
+	Lists(app core.App, householdID, actorID string) ([]List, error)
+	// PendingItems returns the unchecked items of a list of the household
+	// ("" = the default list; none if it does not exist yet), ordered by
+	// creation. 400 if the list is not of the household. Same authorization
+	// and errors as AddItems.
+	PendingItems(app core.App, householdID, listID, actorID string) ([]PendingItem, error)
+}
+
+// List is a shopping list as seen by other modules.
+type List struct {
+	ID        string
+	Name      string
+	IsDefault bool
+}
+
+// PendingItem is an unchecked product as seen by other modules (Quantity 0
+// means "no quantity").
+type PendingItem struct {
+	ID       string
+	Name     string
+	Quantity float64
+	Unit     string
 }
 
 // NewService returns the shopping Service.
@@ -52,15 +77,76 @@ func NewService() Service { return service{} }
 
 type service struct{}
 
-func (service) AddItems(app core.App, in AddItemsInput) ([]string, error) {
-	actor, err := app.FindRecordById("users", in.ActorID)
+// authorizeActor checks that actorID is a member of the household with the
+// module enabled (403 otherwise) and returns the user.
+func authorizeActor(app core.App, householdID, actorID string) (*core.Record, error) {
+	actor, err := app.FindRecordById("users", actorID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, apis.NewForbiddenError("No tienes acceso a esta casa", nil)
 	}
 	if err != nil {
 		return nil, err
 	}
-	if err := hubcore.AuthorizeModule(app, actor, in.HouseholdID, ID); err != nil {
+	if err := hubcore.AuthorizeModule(app, actor, householdID, ID); err != nil {
+		return nil, err
+	}
+	return actor, nil
+}
+
+func (service) Lists(app core.App, householdID, actorID string) ([]List, error) {
+	if _, err := authorizeActor(app, householdID, actorID); err != nil {
+		return nil, err
+	}
+	rows, err := app.FindRecordsByFilter(colLists, "household = {:h}", "position,created", 0, 0, dbx.Params{"h": householdID})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]List, len(rows))
+	for i, r := range rows {
+		out[i] = List{ID: r.Id, Name: r.GetString("name"), IsDefault: r.GetBool("is_default")}
+	}
+	return out, nil
+}
+
+func (service) PendingItems(app core.App, householdID, listID, actorID string) ([]PendingItem, error) {
+	if _, err := authorizeActor(app, householdID, actorID); err != nil {
+		return nil, err
+	}
+	var list *core.Record
+	if listID == "" {
+		r, err := app.FindFirstRecordByFilter(colLists, "household = {:h} && is_default = true", dbx.Params{"h": householdID})
+		if errors.Is(err, sql.ErrNoRows) {
+			return []PendingItem{}, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		list = r
+	} else {
+		r, err := findInHousehold(app, colLists, householdID, listID)
+		if err != nil {
+			return nil, err
+		}
+		if r == nil {
+			return nil, apis.NewBadRequestError(msgListNotFound, nil)
+		}
+		list = r
+	}
+	rows, err := app.FindRecordsByFilter(colItems, "household = {:h} && list = {:l} && checked = false", "created", 0, 0,
+		dbx.Params{"h": householdID, "l": list.Id})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]PendingItem, len(rows))
+	for i, r := range rows {
+		out[i] = PendingItem{ID: r.Id, Name: r.GetString("name"), Quantity: r.GetFloat("quantity"), Unit: r.GetString("unit")}
+	}
+	return out, nil
+}
+
+func (service) AddItems(app core.App, in AddItemsInput) ([]string, error) {
+	actor, err := authorizeActor(app, in.HouseholdID, in.ActorID)
+	if err != nil {
 		return nil, err
 	}
 	if len(in.Items) == 0 {

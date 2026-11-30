@@ -93,6 +93,18 @@ shopping.NewService().AddItems(app, shopping.AddItemsInput{
 
 Crea los productos con `source = "recipe"` en una transacción, valida que el actor sea miembro con el módulo activo (403) y que la lista sea de la casa (400), y registra `items_added`. Es lo único que `meals` (E7) puede usar, declarando `shopping` como dependencia.
 
+Dos lecturas más (D5 de #9, para elegir lista y marcar «Ya en la lista» en `meals`), con la **misma autorización** que `AddItems` (403 si el actor no es miembro o el módulo está desactivado):
+
+```go
+svc.Lists(app, householdID, actorID)               // → []shopping.List{ID, Name, IsDefault}, por posición
+svc.PendingItems(app, householdID, listID, actorID) // → []shopping.PendingItem{ID, Name, Quantity, Unit}
+```
+
+- `Lists` devuelve las listas de la casa ordenadas por posición; nunca crea «Súper».
+- `PendingItems` devuelve los productos sin marcar de una lista de la casa (`""` = la lista por defecto; vacío si aún no existe), por orden de creación; 400 «Esa lista no existe en esta casa.» si la lista es de otra casa. Solo lectura.
+
+Pruebas en `server/internal/modules/shopping/service_reads_test.go` (actor de otra casa, usuario trampa, admin sin membership, módulo desactivado, lista de otra casa).
+
 ## Actividad (D5: solo resúmenes)
 
 En la misma transacción que el cambio, `module_id = "shopping"`:
