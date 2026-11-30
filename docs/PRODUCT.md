@@ -125,11 +125,11 @@ Construido en E6 (#8); detalle en [`modules/expenses.md`](modules/expenses.md).
 - Fuera de alcance: ingresos, presupuestos, gastos recurrentes, modo sin conexión, push, tickets o fotos, banca o scraping y varias monedas en una casa.
 
 ### 7.4 `meals` — Menú semanal y recetas (depende de `shopping`)
-- Recetas: título, foto, raciones, tiempo, ingredientes estructurados (cantidad, unidad, nombre, texto original), pasos, etiquetas.
-- **Importar desde URL**: el backend descarga (vía `safehttp`) y parsea `schema.org/Recipe` en JSON-LD. Si no hay JSON-LD, se ofrece edición manual con el texto prellenado (sin IA en el MVP).
-- Plan semanal: huecos comida/cena por día con receta o texto libre y raciones.
-- "Generar lista de la compra" para un rango de días: agrega ingredientes, escala raciones, permite desmarcar los que ya hay y los envía a `shopping` vía su servicio público.
-- Aviso si una receta contiene alérgenos declarados por algún miembro (coincidencia por texto, sin promesas).
+- Recetas: título, raciones, tiempo, ingredientes (línea de texto que el servidor lee en cantidad, unidad y nombre, corregible a mano), pasos, etiquetas y un enlace de origen opcional (solo texto, nunca se descarga). **Sin fotos ni importación desde una web** (decisión del propietario, 30/11/2026).
+- Menú semanal: comida y cena de cada día (hasta 4 platos por hueco) con una receta y sus raciones, o texto libre («Sobras»); «Copiar semana anterior» rellena solo los huecos vacíos.
+- «Mandar a la compra» para un periodo de 1 a 14 días: junta ingredientes, escala por raciones, permite desmarcar lo que ya hay (lo pendiente en la lista sale como «Ya en la lista») y lo envía a `shopping` vía su servicio público.
+- Widget «Hoy se come» en el panel. Sin modo sin conexión. **Sin aviso de alérgenos.**
+- Detalle y decisiones: `docs/modules/meals.md`.
 
 ---
 

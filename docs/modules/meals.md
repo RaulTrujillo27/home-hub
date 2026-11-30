@@ -1,8 +1,8 @@
 # Menú semanal y recetas (`meals`)
 
-> **Borrador (Fase 1, #110).** Describe el servidor. La web y el widget y las pruebas e2e se documentarán al cerrarlas. **Cambio de alcance del propietario (30/11/2026): sin fotos y sin importar desde una web** (ver «Fuera de alcance»).
+> **Terminado (épica #9, E7; fases #110, #112 y #113).** Servidor, web, widget y pruebas e2e. **Cambio de alcance del propietario (30/11/2026): sin fotos y sin importar desde una web** (ver «Fuera de alcance»).
 
-Recetario de la casa (raciones, tiempo, ingredientes, pasos y etiquetas), **menú semanal** (comida y cena de cada día, con una receta o un texto libre como «Sobras») y **«Mandar a la compra»**: los ingredientes del menú, escalados y juntados, van a la lista de la compra. **Depende de `shopping`** y solo usa su interfaz pública `shopping.Service`. Código en `server/internal/modules/meals/`. Épica #9 (E7), decisiones D1–D14 aprobadas según la recomendación (gate 2, 30/11/2026), salvo D1 y D10, retiradas por el propietario el mismo día:
+Recetario de la casa (raciones, tiempo, ingredientes, pasos y etiquetas), **menú semanal** (comida y cena de cada día, con una receta o un texto libre como «Sobras») y **«Mandar a la compra»**: los ingredientes del menú, escalados y juntados, van a la lista de la compra. **Depende de `shopping`** y solo usa su interfaz pública `shopping.Service`. Código en `server/internal/modules/meals/`. Épica #9 (E7), decisiones D1–D14 aprobadas según la recomendación (gate 2, 30/11/2026), salvo D1 (fotos) y D10 (importar desde una web), retiradas por el propietario el mismo día (no hay fotos ni importación; `source_url` es solo un enlace de texto):
 
 | | Decisión |
 |---|---|
@@ -17,7 +17,7 @@ Recetario de la casa (raciones, tiempo, ingredientes, pasos y etiquetas), **men�
 | D9 | Hasta 10 etiquetas libres por receta, con sugerencias de la casa. |
 | D10 | ~~Importar desde una web~~ — **retirada** (30/11/2026; #111 descartada). |
 | D11 | Sin modo sin conexión. |
-| D12 | Widget «Hoy se come» (Fase 3). |
+| D12 | Widget «Hoy se come» en el panel. |
 | D13 | Un evento de actividad al añadir una receta, sin título. |
 | D14 | Borrar una receta usada en el menú deja esos platos como texto libre con su título. |
 
@@ -109,7 +109,25 @@ Rutas propias bajo `/api/m/meals/households/{householdId}` (`modules.Routes`): s
 
 Editar o borrar recetas y planificar el menú no dejan evento. El envío a la compra lo registra `shopping` (`items_added`).
 
-## Pruebas (Go, `server/internal/modules/meals/*_test.go`)
+## Web (`web/src/modules/meals/`)
+
+Mobile-first (375 px), objetivos táctiles de 44 px, con estados de carga, vacío, error y datos en cada pantalla. Los errores esperados salen en línea; los inesperados van al `ErrorBoundary` global. La lógica está en `hooks.ts`, `api.ts`, `days.ts` y `scale.ts`, no en los componentes. No hay modo sin conexión (D11).
+
+| Ruta | Qué hace |
+|---|---|
+| `/h/:casa/meals` | Menú de la semana (lunes a domingo, zona de la casa): comida y cena de cada día con hasta 4 platos, navegación entre semanas, «Añadir plato» (receta con raciones o texto libre), editar o quitar, «Copiar semana anterior» y «Mandar a la compra» |
+| `/h/:casa/meals/recipes` | Recetario: búsqueda por título o ingrediente, filtro por una etiqueta (sugeridas por la casa), «Nueva receta» |
+| `/h/:casa/meals/recipes/:id` | Receta: ingredientes escalados con − / + raciones (solo en pantalla), pasos, etiquetas, «Ver original» si hay `source_url`, «Añadir al menú», editar y borrar (avisa de cuántos platos del menú la usan, D14) |
+
+**Mandar a la compra** (hoja): periodo (la semana visible por defecto, 1 a 14 días), lista de destino si hay varias, ingredientes juntados con una casilla cada uno (todos marcados salvo lo que ya está pendiente en la lista, con la etiqueta «Ya en la lista») y la nota «Para: …». Tras mandar, avisa «n productos añadidos a «Súper».»
+
+**Widget «Hoy se come»** (panel): comida y cena de hoy en la zona de la casa; las recetas son enlaces. Sin nada planificado ofrece «Planificar».
+
+Un enlace de origen solo se muestra si es `http`/`https`, con `rel="noopener noreferrer"`; el navegador nunca lo descarga.
+
+## Pruebas
+
+### Go (`server/internal/modules/meals/*_test.go`)
 
 | Prueba | Qué demuestra |
 |---|---|
@@ -124,6 +142,23 @@ Editar o borrar recetas y planificar el menú no dejan evento. El envío a la co
 | `TestShoppingPreview*`, `TestSendToShopping*` | agregado del rango, «Ya en la lista», envío por `shopping.Service`, errores |
 | `TestMealsUsesOnlyShoppingService`, `TestMealsDependsOnShopping` | solo `shopping.Service`; dependencia declarada y aplicada |
 
+### Web (Vitest, `web/src/modules/meals/*.test.ts(x)`)
+
+Escalado y formato de cantidades (`scale.test.ts`), días y semanas en la zona de la casa (`days.test.ts`) y las pantallas con sus estados (`meals.test.tsx`): recetario, formulario, receta, menú, hoja de la compra y widget.
+
+### e2e (Playwright, `web/e2e/meals.spec.ts`, 375 px)
+
+Dos miembros de una casa y una persona de otra casa, contra el servidor real y el build de producción:
+
+- crear recetas a mano (etiquetas y `source_url` como texto) y que otro miembro cree otra;
+- búsqueda por título e ingrediente y filtro por etiqueta (también combinados);
+- planificar hoy una comida con receta y una cena con texto libre;
+- «Copiar semana anterior»: solo rellena huecos vacíos y no duplica al repetirlo;
+- «Mandar a la compra»: desmarcar un producto, verlos en la lista de la compra, reenviar y que lo ya pendiente salga como «Ya en la lista» sin duplicados;
+- borrar una receta usada en el menú: los platos quedan como texto con su título y dejan de aportar ingredientes (D14);
+- widget del panel con el menú de hoy;
+- aislamiento: otra casa no ve recetas ni menú (pantalla y API: listar, ver, crear, editar, borrar y rutas del módulo); con el módulo desactivado no hay pantalla, widget ni API, y al reactivarlo vuelven los datos.
+
 ## Fuera de alcance
 
-**Fotos de las recetas e importar desde una web** (decisión del propietario, 30/11/2026: VM pequeña, disco; #111 descartada); web y widget, e2e (fases siguientes), aviso de alérgenos, conversión de unidades, singular/plural, información nutricional, desayunos y meriendas, sugerencias automáticas, IA, compartir recetas entre casas, sin conexión y push.
+**Fotos de las recetas e importar desde una web** (decisión del propietario, 30/11/2026: VM pequeña, disco; #111 y #114 descartadas), aviso de alérgenos, conversión de unidades, singular/plural, información nutricional, desayunos y meriendas, sugerencias automáticas, IA, compartir recetas entre casas, modo sin conexión y push.
