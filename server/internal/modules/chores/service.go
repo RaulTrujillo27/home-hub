@@ -277,6 +277,11 @@ func BuildAgenda(app core.App, householdID, from, to string, now time.Time) (*Ag
 			return nil, bad
 		}
 	}
+	// A start far from today would only make the projection walk (and is
+	// never needed by the web).
+	if start.Before(today.AddDays(-MaxAgendaOffset)) || start.After(today.AddDays(MaxAgendaOffset)) {
+		return nil, bad
+	}
 	end = start.AddDays(6)
 	if to != "" {
 		var ok bool
@@ -343,6 +348,15 @@ func project(app core.App, householdID string, loc *time.Location, today, start,
 			day = rule.Next(day, maxDay(day, today))
 			if mode == AssignRotation {
 				who = nextTurn(rotation, who, members)
+			}
+			// Every N days: jump straight to the first vez from start.
+			if rule.Repeat == RepeatEveryDays && day.Before(start) {
+				n := max(rule.IntervalDays, 1)
+				k := (daysBetween(day, start) + n - 1) / n
+				day = day.AddDays(k * n)
+				if mode == AssignRotation {
+					who = advanceTurn(rotation, who, members, k)
+				}
 			}
 		}
 	}

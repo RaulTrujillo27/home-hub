@@ -42,6 +42,8 @@ Las dos colecciones llevan `household` (relación obligatoria, `cascadeDelete`) 
 | `rotation` | relación múltiple a `users`, ordenada | personas de los turnos, máx. 20 (solo con `rotation`) |
 | `turn` | relación a `users` | a quién le toca ahora (solo con `rotation`). **Solo lo mueve el servidor** |
 | `paused` | bool | pausada: no sale en la agenda ni se puede marcar |
+
+Como máximo **200 tareas por casa** (incluidas las pausadas): crear la 201 responde 400 «Esta casa ya tiene el máximo de 200 tareas.».
 | `created_by` / `updated_by` | relación a `users` | las pone el servidor; `created_by` es inmutable |
 | `created` / `updated` | fecha | automáticas |
 
@@ -105,7 +107,7 @@ Rutas propias bajo `/api/m/chores/households/{householdId}` (`modules.Routes`): 
 | `POST /tasks/{taskId}/skip` | igual | igual, con `kind: "skipped"`; el turno no cambia |
 | `POST /tasks/{taskId}/postpone` | `{ "due_on": "YYYY-MM-DD", "to": "YYYY-MM-DD" }` (`to` opcional: por defecto el día siguiente a la vez o a hoy, el que sea posterior) | `{ "task": <registro> }`. Sin entrada en el historial |
 | `POST /tasks/{taskId}/undo` | `{ "completion": "<id>" }` | `{ "task": <registro> }`. Borra la entrada y devuelve `due_on` y `turn` a como estaban |
-| `GET /agenda` | `from`, `to` (`YYYY-MM-DD`, ambos incluidos; por defecto hoy y hoy + 6; máx. 31 días) | `Agenda` (abajo) |
+| `GET /agenda` | `from`, `to` (`YYYY-MM-DD`, ambos incluidos; por defecto hoy y hoy + 6; máx. 31 días; `from` entre hoy − 366 y hoy + 366 días) | `Agenda` (abajo) |
 
 Las acciones son **transaccionales**: se relee la tarea dentro de la transacción y, si `due_on` ya no es la vez pendiente (doble toque, otra persona se adelantó), **409** «Esta tarea ya estaba hecha o ha cambiado. Actualiza la lista.» sin escribir nada. Otros errores: 400 «Indica qué vez estás marcando.», «La tarea está en pausa.», «Elige un día válido.», «Elige un día entre hoy y la siguiente vez, después de la fecha prevista.» (posponer: `to` posterior a la vez, no anterior a hoy y como mucho la vez que vendría después), «Indica qué marca quieres deshacer.»; 404 «Esa marca ya no existe.»; 409 «Solo se puede deshacer la última marca de cada tarea.».
 
@@ -125,7 +127,7 @@ Las acciones son **transaccionales**: se relee la tarea dentro de la transacció
 
 - Una entrada por vez: la pendiente (`pending: true`; `overdue: true` si su día es anterior a hoy) y las proyectadas suponiendo que cada una se hace en su día, con a quién le tocaría por turnos.
 - Una atrasada sale **una sola vez**, con su día original, si hoy está en el rango.
-- Tareas pausadas excluidas. Orden por día, título e id. 400 «El periodo no es válido.» (formato) o «El periodo debe ser de 1 a 31 días.».
+- Tareas pausadas excluidas. Orden por día, título e id. 400 «El periodo no es válido.» (formato, o `from` a más de 366 días de hoy) o «El periodo debe ser de 1 a 31 días.».
 
 Lectura de tareas e historial con la API de registros (`/api/collections/chores_tasks/records`, `/api/collections/chores_completions/records`, filtrando por `household`; el historial por `done_at` del mes en la zona de la casa). La última marca de una tarea es la de `done_at` más reciente.
 

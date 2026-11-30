@@ -251,6 +251,14 @@ func createTaskRequest(e *core.RecordRequestEvent) error {
 
 	return e.App.RunInTransaction(func(tx core.App) error {
 		e.App = tx
+		// Inside the transaction: writes are serialized, so the cap holds.
+		n, err := tx.CountRecords(colTasks, dbx.HashExp{"household": r.GetString("household")})
+		if err != nil {
+			return err
+		}
+		if n >= MaxTasks {
+			return apis.NewBadRequestError(fmt.Sprintf("Esta casa ya tiene el máximo de %d tareas.", MaxTasks), nil)
+		}
 		if err := e.Next(); err != nil {
 			return err
 		}

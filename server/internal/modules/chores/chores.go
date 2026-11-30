@@ -19,6 +19,10 @@ const (
 	MaxTitle    = 60
 	MaxInterval = 365
 	MaxRotation = 20
+	// MaxTasks is the most tasks a household may have.
+	MaxTasks = 200
+	// MaxAgendaOffset bounds how far from today an agenda may start (days).
+	MaxAgendaOffset = 366
 	// MaxAgendaDays is the longest agenda range, both ends included.
 	MaxAgendaDays = 31
 	// MaxFirstDays is how far ahead the first vez of a new task may be.

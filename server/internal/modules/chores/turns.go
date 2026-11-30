@@ -30,6 +30,15 @@ func nextTurn(rotation []string, from string, members map[string]bool) string {
 	return ""
 }
 
+// advanceTurn applies nextTurn k times from who (k is bounded by the agenda
+// offset limit, so this stays small).
+func advanceTurn(rotation []string, who string, members map[string]bool, k int) string {
+	for i := 0; i < k; i++ {
+		who = nextTurn(rotation, who, members)
+	}
+	return who
+}
+
 // currentTurn is whose turn it is now: the stored turn if they are still in
 // the rotation and a member; otherwise the next valid person after them.
 func currentTurn(rotation []string, turn string, members map[string]bool) string {

@@ -52,6 +52,9 @@ func (d Day) Stored(loc *time.Location) time.Time {
 	return time.Date(d.t.Year(), d.t.Month(), d.t.Day(), 12, 0, 0, 0, loc).UTC()
 }
 
+// daysBetween is the number of days from a to b (negative if b is earlier).
+func daysBetween(a, b Day) int { return int(b.t.Sub(a.t).Hours() / 24) }
+
 func maxDay(a, b Day) Day {
 	if a.After(b) {
 		return a

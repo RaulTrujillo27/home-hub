@@ -6,8 +6,10 @@ import (
 	"testing"
 
 	"github.com/pocketbase/dbx"
+	"github.com/pocketbase/pocketbase/core"
 
 	"github.com/raultrujillo27/home-hub/server/internal/core/coretest"
+	"github.com/raultrujillo27/home-hub/server/internal/modules/chores"
 )
 
 func TestTaskValidation(t *testing.T) {
@@ -342,5 +344,35 @@ func TestAccountAndHouseholdDeletion(t *testing.T) {
 	}
 	if r, _ := a.task(taskB); r.GetString("assignee") != coretest.Bob {
 		t.Fatal("B's task changed")
+	}
+}
+
+// A household has at most chores.MaxTasks tasks.
+func TestTaskCap(t *testing.T) {
+	w := choresWorld(t, true)
+	a := newAPI(t, w)
+	existing := a.count("chores_tasks", dbx.HashExp{"household": coretest.HouseA})
+	col, err := a.app.FindCollectionByNameOrId("chores_tasks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := existing; i < chores.MaxTasks; i++ {
+		r := core.NewRecord(col)
+		r.Load(map[string]any{"household": coretest.HouseA, "title": "T", "repeat": "every_days", "interval_days": 1, "assign_mode": "anyone", "due_on": stored(t, today(t))})
+		if err := a.app.SaveNoValidate(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	status, out := a.do(http.MethodPost, tasksURL, coretest.Alice, newTask(nil))
+	if status != 400 || !strings.Contains(out, "Esta casa ya tiene el máximo de 200 tareas") {
+		t.Fatalf("over cap: %d %s", status, out)
+	}
+	if n := a.count("chores_tasks", dbx.HashExp{"household": coretest.HouseA}); n != chores.MaxTasks {
+		t.Fatalf("tasks = %d", n)
+	}
+	// Other households are not affected.
+	status, out = a.do(http.MethodPost, tasksURL, coretest.Bob, newTask(map[string]any{"household": coretest.HouseB}))
+	if status != 200 {
+		t.Fatalf("B create: %d %s", status, out)
 	}
 }

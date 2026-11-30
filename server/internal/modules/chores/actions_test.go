@@ -426,3 +426,38 @@ func TestDueToday(t *testing.T) {
 		t.Fatalf("due today: %+v", items)
 	}
 }
+
+// The agenda range starts at most a year away from today; far ranges are
+// rejected and a far start within it projects the right day and turn.
+func TestAgendaBounds(t *testing.T) {
+	w := choresWorld(t, true)
+	a := newAPI(t, w)
+	d := today(t)
+	for _, from := range []chores.Day{d.AddDays(367), d.AddDays(-367), chores.NewDay(9999, 12, 1), chores.NewDay(1, 1, 1)} {
+		q := "?from=" + from.String() + "&to=" + from.AddDays(30).String()
+		if status, out := a.do(http.MethodGet, routeURL(coretest.HouseA, "/agenda"+q), coretest.Alice, nil); status != 400 || !strings.Contains(out, "El periodo no es válido") {
+			t.Fatalf("agenda %s: %d %s", q, status, out)
+		}
+	}
+	from := d.AddDays(366)
+	status, out := a.do(http.MethodGet, routeURL(coretest.HouseA, "/agenda?from="+from.String()+"&to="+from.AddDays(1).String()), coretest.Alice, nil)
+	if status != 200 {
+		t.Fatalf("agenda +366: %d %s", status, out)
+	}
+	var ag agendaJSON
+	a.mustJSON(out, &ag)
+	var rot []string
+	for _, it := range ag.Items {
+		if it.Task == taskRotA {
+			rot = append(rot, it.Day+"="+it.Assignee)
+		}
+	}
+	// Daily turns Alice (today), Carol, …: even offsets are Alice's.
+	want := from.String() + "=" + coretest.Alice + "," + from.AddDays(1).String() + "=" + coretest.Carol
+	if strings.Join(rot, ",") != want {
+		t.Fatalf("far projection: %v, want %s", rot, want)
+	}
+	if status, _ := a.do(http.MethodGet, routeURL(coretest.HouseA, "/agenda?from="+d.AddDays(-366).String()), coretest.Alice, nil); status != 200 {
+		t.Fatalf("agenda -366: %d", status)
+	}
+}

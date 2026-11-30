@@ -59,3 +59,20 @@ func TestCurrentTurn(t *testing.T) {
 		}
 	}
 }
+
+// advanceTurn(k) is nextTurn applied k times.
+func TestAdvanceTurn(t *testing.T) {
+	rot := []string{"ana", "luis", "eva", "luis"}
+	for _, members := range []map[string]bool{set("ana", "luis", "eva"), set("ana", "eva"), set("luis"), set()} {
+		start := currentTurn(rot, "ana", members)
+		for k := 0; k < 9; k++ {
+			want := start
+			for i := 0; i < k; i++ {
+				want = nextTurn(rot, want, members)
+			}
+			if got := advanceTurn(rot, start, members, k); got != want {
+				t.Errorf("members %v k=%d: %q, want %q", members, k, got, want)
+			}
+		}
+	}
+}
