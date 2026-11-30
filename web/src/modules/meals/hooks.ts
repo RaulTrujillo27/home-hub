@@ -105,7 +105,8 @@ export function useDeleteRecipe(householdId: string) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (recipeId: string) => deleteRecipe(recipeId),
-    onSettled: () => qc.invalidateQueries({ queryKey: mealsKey(householdId) }),
+    // Not awaited: the refetch of the deleted recipe would show "ya no existe" and unmount the sheet before it can go back to the book.
+    onSettled: () => void qc.invalidateQueries({ queryKey: mealsKey(householdId) }),
     throwOnError: unexpected,
   })
 }
