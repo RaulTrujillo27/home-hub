@@ -1,8 +1,6 @@
 # Gastos de la casa (`expenses`)
 
-> **Borrador (fase 1, #87).** Cubre el servidor. La web (#88) y las pruebas de punta a punta con la versión final de este documento (#89) llegan en las fases siguientes de la épica #8.
-
-Registro e informe de lo que gasta la casa, por mes y por categoría. **No es una cuenta de deudas**: no hay repartos, balances ni liquidaciones; nadie le debe nada a nadie. Sin dependencias. Código en `server/internal/modules/expenses/`. Decisiones D1–D11 de #8, todas según la recomendación:
+Registro e informe de lo que gasta la casa, por mes y por categoría. **No es una cuenta de deudas**: no hay repartos, balances ni liquidaciones; nadie le debe nada a nadie. Sin dependencias. Código en `server/internal/modules/expenses/` (servidor) y `web/src/modules/expenses/` (web). Construido en la épica #8 (E6): servidor #87, web #88, e2e y documentación #89. Decisiones D1–D11 de #8, todas según la recomendación (gate 2, 30/11/2026):
 
 | | Decisión |
 |---|---|
@@ -11,7 +9,7 @@ Registro e informe de lo que gasta la casa, por mes y por categoría. **No es un
 | D3 | Informe del mes (total, mes anterior, por categoría y por persona) y del año (12 meses y por categoría). |
 | D4 | Exportar a CSV el mes o el año. |
 | D5–D8 | Sin gastos recurrentes, ingresos, presupuestos ni modo sin conexión. |
-| D9 | Widget del panel: gastado este mes y categoría principal (fase web). |
+| D9 | Widget del panel: gastado este mes, categoría con más gasto y «Añadir gasto». |
 | D10 | Un evento de actividad al **añadir** un gasto, sin importe ni descripción. |
 | D11 | Moneda de la casa, sin conversiones. |
 
@@ -112,15 +110,40 @@ En la misma transacción que el gasto, `module_id = "expenses"`:
 
 Sin importe ni descripción. Editar, borrar y gestionar categorías no dejan evento.
 
-## Pruebas (servidor)
+## Web
 
-`server/internal/modules/expenses/*_test.go`:
+Módulo `web/src/modules/expenses/` (manifiesto en `module.ts`, registrado en `web/src/modules/index.ts`): icono 💶, ruta `/h/{casa}/expenses`, widget del panel y lugar 20 en la navegación. Sin modo sin conexión (D8): con la red caída se ve el aviso «Sin conexión» con «Reintentar». Fechas en la zona horaria de la casa; importes siempre desde céntimos enteros (`money.ts`: «12,50» ↔ 1250 sin decimales en coma flotante; se muestra con `Intl` en `es-ES` y la moneda de la casa).
+
+Pantalla **Gastos**, con tres secciones y «Añadir gasto» siempre arriba:
+
+- **Gastos**: el mes (‹ › para cambiarlo), su total y los gastos agrupados por día, de más nuevo a más antiguo, de 50 en 50 («Cargar más»). Filtros por categoría y por «Pagado por» (un miembro o «Sin indicar»); con un filtro se ve también su subtotal. Tocar un gasto lo abre para editarlo o borrarlo (con confirmación).
+- **Informe**: mes o año (D3) y «Exportar CSV» (D4), que descarga el fichero del periodo a través del servidor. Barras CSS con su importe y porcentaje escritos (nunca solo longitud o color). Si el periodo anterior no tuvo gastos, lo dice en vez de comparar importes.
+- **Categorías**: lista en orden con subir/bajar, editar (nombre e icono) y «Nueva categoría». Borrar pide adónde mover sus gastos («Otros» por defecto) y anuncia cuántos se han movido; «Otros» explica que no se puede borrar.
+
+Formulario de gasto (hoja inferior): importe (acepta «12,50», «12.5» y «1.234,56»), descripción, categoría (la primera por defecto), fecha (hoy en la zona de la casa; se envían las 12:00 de ese día en UTC) y «Pagado por» (quien apunta por defecto; «Sin indicar»; «Antiguo miembro» si quien pagó ya no está). Errores de validación y del servidor en línea, en español.
+
+| Estado | Gastos | Informe | Categorías | Widget |
+|---|---|---|---|---|
+| Carga | esqueleto «Cargando gastos…» | «Cargando informe…» | «Cargando categorías…» | esqueleto |
+| Vacío | «Aún no hay gastos en {mes}» con «Añadir el primer gasto» (sin tarjeta de total a cero); con filtros, «No hay gastos de…» con «Quitar filtros» | «No hay gastos en {periodo}» | «Aún no hay categorías» | «Aún no hay gastos este mes» |
+| Error esperado (sin conexión, 403) | un solo aviso con «Reintentar» (recarga la lista y el total) | aviso con «Reintentar» | aviso con «Reintentar» | aviso con «Reintentar» |
+| Error inesperado | `ErrorBoundary` | `ErrorBoundary` | `ErrorBoundary` | `ErrorBoundary` del widget |
+
+Un 403 (te han quitado de la casa o se ha desactivado el módulo) se explica en el aviso. Todo lo del módulo vive en la caché bajo su casa y la página se reinicia al cambiar de casa (mes, filtros y formulario no pasan de una a otra). Guardar o borrar se anuncia con una región `aria-live`. Diseño a 375 px con objetivos táctiles de 44 px o más.
+
+## Pruebas
+
+**Servidor** (`server/internal/modules/expenses/*_test.go`):
 
 - **Aislamiento** (`coretest.AssertIsolation`) de `expense_categories` y `expense_entries`: listar, ver, crear, editar, borrar y mover entre casas, con el caso trampa de un usuario de dos casas.
 - Módulo desactivado (API genérica y rutas) y datos intactos al reactivar; rutas con 401/403; informe y CSV con datos en dos casas.
 - Categoría de otra casa y `paid_by` ajeno rechazados; importes (tabla: 0, negativo, decimal, máximo); autoría (`created_by` no falsificable, `updated_by`); actividad.
 - Categorías por defecto sin duplicados; borrado moviendo gastos; «Otros» no se borra; borrado de una casa en cascada.
 - Informe: sumas exactas, bordes de mes y cambios de hora en Europe/Madrid, año; CSV exacto con escapado.
+
+**Web** (`web/src/modules/expenses/*.test.ts(x)`, Vitest): importes texto ↔ céntimos y formato; meses en la zona de la casa; estados de carga, vacío, error y datos de cada sección y del widget; filtros; alta, edición y borrado; categorías (crear, renombrar, ordenar, borrar moviendo gastos); CSV; cambio de casa.
+
+**De punta a punta** (`web/e2e/expenses.spec.ts`, Playwright a 375 px con dos miembros de una casa y una persona de otra): A apunta gastos, B los ve, edita y borra y el informe del mes cuadra con lo que se ve; crear una categoría y borrarla moviendo sus gastos a «Otros»; widget del panel con el total del mes y «Añadir gasto»; el CSV descargado trae solo los gastos de esa casa; quien es de otra casa no ve ni abre nada (pantalla y API) y con el módulo desactivado no hay pantalla, widget ni API, y los datos vuelven al reactivarlo.
 
 ## Fuera de alcance
 

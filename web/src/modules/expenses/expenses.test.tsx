@@ -153,6 +153,13 @@ describe('pantalla de gastos', () => {
     expect(screen.getByRole('dialog', { name: 'Añadir gasto' })).toBeInTheDocument()
   })
 
+  it('vacío: sin tarjeta de total a cero encima del aviso', async () => {
+    setup({ entries: [], report: report() })
+    renderApp('/h/h1/expenses')
+    expect(await screen.findByRole('heading', { name: 'Aún no hay gastos en noviembre' })).toBeInTheDocument()
+    expect(screen.queryByText(/Total de noviembre/)).not.toBeInTheDocument()
+  })
+
   it('error esperado (sin conexión): aviso en línea con Reintentar', async () => {
     const { entries } = setup({ entries: apiError(0, 'Failed to fetch') })
     renderApp('/h/h1/expenses')
@@ -160,6 +167,26 @@ describe('pantalla de gastos', () => {
     entries.mockResolvedValue(listResult([entry('e1', { description: 'Mercadona' })]) as never)
     fireEvent.click(screen.getAllByRole('button', { name: 'Reintentar' })[0]!)
     expect(await screen.findByRole('button', { name: /Mercadona/ })).toBeInTheDocument()
+  })
+
+  it('sin conexión, si fallan los gastos y el total, un solo aviso; Reintentar recupera los dos', async () => {
+    let offline = true
+    const { entries } = setup({
+      entries: apiError(0, 'Failed to fetch'),
+      report: () => {
+        if (offline) throw apiError(0, 'Failed to fetch')
+        return structuredClone(NOV_REPORT)
+      },
+    })
+    renderApp('/h/h1/expenses')
+    expect(await screen.findByText(/No se puede conectar/)).toBeInTheDocument()
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Reintentar' })).toHaveLength(1))
+    offline = false
+    entries.mockResolvedValue(listResult([entry('e1', { description: 'Mercadona' })]) as never)
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
+    expect(await screen.findByRole('button', { name: /Mercadona/ })).toBeInTheDocument()
+    expect(await screen.findByText(/Total de noviembre/)).toHaveTextContent('57,20 €')
+    expect(screen.queryByText(/No se puede conectar/)).not.toBeInTheDocument()
   })
 
   it('filtra por categoría y por persona; vacío por filtro con «Quitar filtros»', async () => {
@@ -342,6 +369,14 @@ describe('informe', () => {
       expect.stringContaining('Anita'), expect.stringContaining('Antiguo miembro'), expect.stringContaining('Sin indicar'),
     ])
     expect(hubCalls(send)).toContainEqual(['/api/m/expenses/households/h1/report', expect.objectContaining({ query: { month: '2026-11' } })])
+  })
+
+  it('sin gastos en el periodo anterior no compara importes: lo dice', async () => {
+    setup({ report: { ...NOV_REPORT, previousTotal: 0 } })
+    renderApp('/h/h1/expenses')
+    fireEvent.click(await screen.findByRole('button', { name: 'Informe' }))
+    expect(await screen.findByText('No hubo gastos en octubre')).toBeInTheDocument()
+    expect(screen.queryByText(/más que en octubre/)).not.toBeInTheDocument()
   })
 
   it('año: total anual, 12 meses y por categoría', async () => {

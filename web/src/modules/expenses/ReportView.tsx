@@ -97,9 +97,10 @@ function ReportData({ report, currency, householdId, label, previousLabel }: Dat
           <strong className="block text-3xl text-slate-900">{money(report.total)}</strong>
         </p>
         <p className="text-sm text-slate-700">
-          {diff > 0 && `${money(diff)} más que ${previousLabel}`}
-          {diff < 0 && `${money(-diff)} menos que ${previousLabel}`}
-          {diff === 0 && `Lo mismo que ${previousLabel}`}
+          {report.previousTotal === 0 && `No hubo gastos ${previousLabel}`}
+          {report.previousTotal > 0 && diff > 0 && `${money(diff)} más que ${previousLabel}`}
+          {report.previousTotal > 0 && diff < 0 && `${money(-diff)} menos que ${previousLabel}`}
+          {report.previousTotal > 0 && diff === 0 && `Lo mismo que ${previousLabel}`}
         </p>
       </div>
       {report.months && (
