@@ -390,6 +390,9 @@ describe('informe', () => {
     expect(monthRows).toHaveLength(12)
     expect(monthRows[10]).toHaveTextContent('nov')
     expect(monthRows[10]).toHaveTextContent('57,20 €')
+    // Months without expenses stay (12 rows, same text) but are dimmed; months with expenses are not.
+    expect(monthRows[0]).toHaveAttribute('data-empty', 'true')
+    expect(monthRows[10]).not.toHaveAttribute('data-empty')
     expect(screen.getByRole('list', { name: 'Por categoría' })).toBeInTheDocument()
     expect(hubCalls(send)).toContainEqual(['/api/m/expenses/households/h1/report', expect.objectContaining({ query: { year: '2026' } })])
   })

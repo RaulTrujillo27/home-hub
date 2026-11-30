@@ -118,6 +118,19 @@ describe('feed de actividad', () => {
     expect(screen.getByText('Ha activado el módulo «Menú»')).toBeInTheDocument()
   })
 
+  it('sin actor (admin de plataforma): la frase se lee entera, sin «Alguien»', async () => {
+    signIn()
+    mockMembers()
+    vi.spyOn(pb.collection('activity'), 'getList').mockResolvedValue(
+      listResult([
+        event('e1', '2026-11-28 12:00:00.000Z', { actor: '', expand: undefined, summary: 'El administrador ha añadido a Nuevo a la casa' }),
+      ]) as never,
+    )
+    renderFeed()
+    expect(await screen.findByText('El administrador ha añadido a Nuevo a la casa')).toBeInTheDocument()
+    expect(screen.queryByText('Alguien')).not.toBeInTheDocument()
+  })
+
   it('vacío: explica que aún no hay actividad', async () => {
     signIn()
     mockMembers()

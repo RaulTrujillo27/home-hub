@@ -177,8 +177,16 @@ func AddMember(app core.App, household, actor *core.Record, email, name string) 
 			return cerr
 		}
 		membership, user = m, u
-		return activity.Record(tx, household.Id, actor.Id, "", "member_added",
-			activity.Ref{Collection: "users", ID: u.Id}, fmt.Sprintf("Ha añadido a %s a la casa", displayName(u)))
+		// A platform admin who is not a member has no name to show in the feed:
+		// record no actor and a sentence that stands on its own.
+		actorID, verb := actor.Id, "Ha añadido"
+		if _, aerr := findMembership(tx, household.Id, actor.Id); errors.Is(aerr, sql.ErrNoRows) && IsPlatformAdmin(actor) {
+			actorID, verb = "", "El administrador ha añadido"
+		} else if aerr != nil && !errors.Is(aerr, sql.ErrNoRows) {
+			return aerr
+		}
+		return activity.Record(tx, household.Id, actorID, "", "member_added",
+			activity.Ref{Collection: "users", ID: u.Id}, fmt.Sprintf("%s a %s a la casa", verb, displayName(u)))
 	})
 	if err != nil {
 		return nil, nil, err
