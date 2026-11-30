@@ -65,6 +65,10 @@ export function asSession(api: APIRequestContext, session: Session) {
       const path = `/api/hub/households/${household}/modules/${moduleId}`
       await json(await untilAllowed(() => api.put(path, { headers, data: { enabled: true } })), 'activar módulo')
     },
+    async disableModule(household: string, moduleId: string) {
+      const path = `/api/hub/households/${household}/modules/${moduleId}`
+      await json(await untilAllowed(() => api.put(path, { headers, data: { enabled: false } })), 'desactivar módulo')
+    },
     /** Raw GET: the caller checks the status (isolation tests expect refusals). */
     get(path: string, params?: Record<string, string>) {
       return api.get(path, { headers, params })

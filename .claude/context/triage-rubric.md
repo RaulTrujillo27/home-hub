@@ -8,7 +8,7 @@ Criterios para puntuar cada dimensión de una issue. Valores numéricos y fórmu
 |---|---|---|
 | `low` | Molestia menor o mejora cosmética; casi nadie lo nota | Cambiar el icono por defecto de una lista; texto de un botón poco claro |
 | `medium` | Una función útil falla o falta para parte de los usuarios, hay alternativa | No se puede reordenar categorías de la lista de la compra; el marcador de puntos de `chores` no se actualiza hasta recargar |
-| `high` | Una función principal queda inutilizable o los datos salen erróneos para muchas casas | La lista de la compra offline pierde ítems al sincronizar; el reparto de `expenses` no cuadra con el total por el resto |
+| `high` | Una función principal queda inutilizable o los datos salen erróneos para muchas casas | La lista de la compra offline pierde ítems al sincronizar; el informe de `expenses` no cuadra con la suma de los gastos del mes |
 | `critical` | Fuga entre casas, pérdida de datos, registro abierto, app inaccesible | Un usuario de otra casa puede listar gastos (aislamiento roto); `/api/hub/join` acepta códigos caducados; el backup no restaura |
 
 ## Relevance — encaje con el producto y el roadmap
@@ -35,7 +35,7 @@ Criterios para puntuar cada dimensión de una issue. Valores numéricos y fórmu
 | `xs` | Menos de 1 hora, un fichero, sin migración | Corregir un mensaje de error en español en `/api/hub/join` |
 | `s` | Hasta medio día, un área, tests sencillos | Añadir el campo `note` a un ítem de la compra con su test |
 | `m` | 1–3 días, backend y frontend acotados, 1 colección | Historial de tareas completadas en `chores` |
-| `l` | Una semana o más, varias capas, plan por fases | Módulo `expenses` con reparto igual/exacto/porcentajes y simplificación de deudas |
+| `l` | Una semana o más, varias capas, plan por fases | Módulo `expenses` con categorías, informe mensual y anual y exportación CSV |
 | `xl` | Varias semanas, transversal o con decisión de arquitectura | Offline-first con outbox idempotente y resolución de conflictos; envoltura nativa con Capacitor |
 
 ## Risk — probabilidad y coste de romper algo al hacerla (menor es mejor)

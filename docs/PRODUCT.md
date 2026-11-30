@@ -33,7 +33,7 @@ Dos niveles de perfil:
 - **Global (`users`)**: nombre, email, avatar, fecha de nacimiento (opcional), alergias/intolerancias y "no me gusta" (opcionales, los usa `meals`).
 - **Por casa (`memberships`)**: apodo en esa casa, relación (texto libre: "pareja", "mamá", "compi"), color (para pintar sus cosas en todos los módulos), rol.
 
-Pantalla **"La casa"**: tarjetas de cada miembro (avatar, apodo, relación, color, rol) y sus estadísticas ligeras por módulo (tareas hechas este mes, balance de gastos).
+Pantalla **"La casa"**: tarjetas de cada miembro (avatar, apodo, relación, color, rol) y sus estadísticas ligeras por módulo (tareas hechas este mes, gastos apuntados este mes).
 
 ## 4. Flujos núcleo (MVP)
 
@@ -110,11 +110,15 @@ Construido en E4 (#6); detalle en [`modules/shopping.md`](modules/shopping.md).
 - Vistas: hoy, semana, por miembro (con su color). Historial y marcador de puntos del mes.
 - Push: recordatorio de tareas de hoy (opt-in por usuario).
 
-### 7.3 `expenses` — Gastos compartidos (tipo Splitwise)
-- Gasto: descripción, importe (céntimos), moneda de la casa, pagado por, fecha, categoría, reparto (igual / importes exactos / porcentajes / partes) entre los miembros elegidos.
-- Balances por miembro y **simplificación de deudas** ("Ana debe 23,40 € a Raúl"). Registrar liquidaciones.
-- Resumen mensual por categoría y por miembro. Exportación CSV.
-- Sin banca ni scraping. Reparto con resto asignado de forma determinista (documentado y testeado).
+### 7.3 `expenses` — Gastos de la casa (registro e informe)
+Construido en E6 (#8); detalle en [`modules/expenses.md`](modules/expenses.md).
+- Para saber **en qué se va el dinero de la casa**, no para saldar cuentas: no hay repartos, balances, deudas ni liquidaciones; nadie le debe nada a nadie.
+- Gasto: importe (céntimos enteros, moneda de la casa, sin conversiones), descripción, categoría, fecha (día en la zona horaria de la casa) y «pagado por» opcional e informativo (por defecto quien lo apunta; se puede dejar «Sin indicar»). Se guarda quién lo apuntó y quién lo editó por última vez. Cualquier miembro añade, edita y borra cualquier gasto.
+- Categorías con icono (diez por defecto, de Supermercado a «Otros»); cualquier miembro las crea, renombra, ordena y borra. Al borrar una, sus gastos pasan a otra («Otros» por defecto): nunca se borran gastos. «Otros» no se borra.
+- Lista del mes agrupada por día, con su total y filtros por categoría y por quién pagó.
+- Informe del mes (total, comparación con el mes anterior, por categoría y por persona) y del año (los 12 meses y por categoría). Exportación CSV del mes o del año para hojas de cálculo en español.
+- Widget: gastado este mes, categoría con más gasto y «Añadir gasto». Actividad: un evento al añadir un gasto, sin importe ni descripción.
+- Fuera de alcance: ingresos, presupuestos, gastos recurrentes, modo sin conexión, push, tickets o fotos, banca o scraping y varias monedas en una casa.
 
 ### 7.4 `meals` — Menú semanal y recetas (depende de `shopping`)
 - Recetas: título, foto, raciones, tiempo, ingredientes estructurados (cantidad, unidad, nombre, texto original), pasos, etiquetas.

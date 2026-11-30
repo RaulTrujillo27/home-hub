@@ -319,6 +319,9 @@ test('375 px: una lista de 200 productos se ve sin desbordar, con objetivos de 4
 })
 
 test('higiene: cerrar sesión borra la lista del dispositivo y otra persona no ve nada de esta casa', async ({ browser }) => {
+  // Eva logs in through the UI: loginInPage may wait for the per-IP code limit
+  // (shared with the spec files that ran before), longer than the default 60 s.
+  test.setTimeout(300_000)
   const page = await open(browser, stateOf(carla))
   const context = page.context()
   await openList(page)

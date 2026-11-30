@@ -35,11 +35,15 @@ export function EntriesView({ householdId, month, onMonth, onAdd, onEdit }: Prop
   const byId = new Map((categories.data ?? []).map((c) => [c.id, c]))
   const filtered = !!(filters.category || filters.paidBy)
   const subtotal = filteredTotal(report.data, filters)
+  const retry = () => {
+    void entries.refetch()
+    if (report.isError) void report.refetch()
+  }
 
   return (
     <section aria-label="Gastos del mes" className="flex flex-col gap-4">
       <PeriodNav label={monthLabel(month)} unit="Mes" onPrevious={() => onMonth(shiftMonth(month, -1))} onNext={() => onMonth(shiftMonth(month, 1))} />
-      {report.isSuccess && (
+      {report.isSuccess && report.data.count > 0 && (
         <div className="rounded-2xl border border-slate-200 bg-white p-4">
           <p className="text-slate-700">
             {`Total de ${monthLabel(month)}: `}
@@ -48,7 +52,8 @@ export function EntriesView({ householdId, month, onMonth, onAdd, onEdit }: Prop
           {subtotal !== null && <p className="text-sm text-slate-700">{`Con este filtro: ${formatMoney(subtotal, currency)}`}</p>}
         </div>
       )}
-      {report.isError && <ErrorState message={errorOf(report.error)} onRetry={() => void report.refetch()} />}
+      {/* Offline, both fail: one notice (the list's), whose Reintentar also reloads the total. */}
+      {report.isError && !entries.isError && <ErrorState message={errorOf(report.error)} onRetry={() => void report.refetch()} />}
       <div className="grid grid-cols-2 gap-2">
         <Select label="Categoría" value={filters.category} onChange={(e) => setFilters({ ...filters, category: e.target.value })}>
           <option value="">Todas</option>
@@ -61,7 +66,7 @@ export function EntriesView({ householdId, month, onMonth, onAdd, onEdit }: Prop
         </Select>
       </div>
       {loading && !entries.isError && <Skeleton label="Cargando gastos…" />}
-      {entries.isError && <ErrorState message={errorOf(entries.error)} onRetry={() => void entries.refetch()} />}
+      {entries.isError && <ErrorState message={errorOf(entries.error)} onRetry={retry} />}
       {!loading && entries.isSuccess && !items.length && !filtered && (
         <EmptyState icon="🧾" title={`Aún no hay gastos en ${monthName(month)}`} action={<Button onClick={onAdd}>Añadir el primer gasto</Button>}>
           Apunta lo que gasta la casa para ver en qué se va el dinero cada mes.

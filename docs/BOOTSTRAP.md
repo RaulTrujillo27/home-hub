@@ -35,7 +35,7 @@ Crear (con preview y confirmación) estas épicas como issues `unclassified`, co
 | E3 | `area:deploy` Despliegue gratuito y backups | E2 | Docker, Tailscale Funnel (opción A), backup S3 programado, `deploy/RESTORE.md` probado |
 | E4 | `module:shopping` Lista de la compra offline | E2 | §7.1 completo incluido outbox offline |
 | E5 | `module:chores` Tareas del hogar | E2 | §7.2 |
-| E6 | `module:expenses` Gastos compartidos | E2 | §7.3 |
+| E6 | `module:expenses` Gastos de la casa | E2 | §7.3 |
 | E7 | `module:meals` Menú y recetas | E4 | §7.4 incluido import JSON-LD con `safehttp` |
 | E8 | `area:pwa` Notificaciones push | E2 | Web Push VAPID, preferencias, recordatorios de `chores`, avisos de `expenses`/`shopping` |
 | E9 | `area:mobile` App nativa con Capacitor | E4 | Android APK primero; iOS condicionado a la decisión de pagar Apple Developer |

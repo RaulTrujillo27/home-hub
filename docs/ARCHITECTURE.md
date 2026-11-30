@@ -239,7 +239,7 @@ Orden según dependencias (épicas de `BOOTSTRAP.md`). Cada épica se divide en 
 | **M1 Identidad** | E1 | Login con código por email, el admin crea casas y añade miembros por email, códigos de creación de casa, perfiles, selector de casa, panel de admin, **tests de aislamiento** | `backend-dev` Opus (reglas y auth son el punto de riesgo) · `frontend-dev` Sonnet · `security-reviewer` Opus |
 | **M2 Shell** | E2 | Panel con widgets, activar módulos por casa, actividad, PWA instalable | backend Opus · frontend Sonnet |
 | **M3 Primer uso real** | E4 (+ E3) | Lista de la compra offline y en tiempo real, desplegada con Tailscale y backups | offline/outbox: Opus · resto: Sonnet · deploy: Sonnet + revisión Opus |
-| **M4 Más módulos** | E5, E6 | Tareas con rotación · gastos con simplificación de deudas | lógica de recurrencia y reparto: Opus · UI: Sonnet |
+| **M4 Más módulos** | E5, E6 | Tareas con rotación · registro e informe de gastos de la casa | lógica de recurrencia y del informe: Opus · UI: Sonnet |
 | **M5 Avisos** | E8 | Push web con preferencias | Opus (VAPID, seguridad) · UI: Sonnet |
 | **M6 Cocina** | E7 | Recetas, import JSON-LD vía `safehttp`, menú → compra | backend Opus · UI Sonnet |
 | **M7 Nativo** | E9 | APK Android con push FCM y deep links | Sonnet con revisión Opus |
