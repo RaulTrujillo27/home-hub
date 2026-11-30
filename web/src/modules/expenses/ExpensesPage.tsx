@@ -16,6 +16,11 @@ const TABS: [Tab, string][] = [['entries', 'Gastos'], ['report', 'Informe'], ['c
 /** /h/$householdId/expenses: the month's entries, the report and the categories. */
 export function ExpensesPage() {
   const householdId = useHouseholdId()
+  // Remount per household so month, filters and the open form never carry over.
+  return <ExpensesHousehold key={householdId} householdId={householdId} />
+}
+
+function ExpensesHousehold({ householdId }: { householdId: string }) {
   const { timeZone } = useHouseholdMoney(householdId)
   const [tab, setTab] = useState<Tab>('entries')
   const [month, setMonth] = useState(() => currentMonth(timeZone))
