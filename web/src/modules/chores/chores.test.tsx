@@ -255,6 +255,24 @@ describe('acciones', () => {
     expect(actionCalls(send)[1]![1]).toMatchObject({ body: { due_on: '2026-11-30', to: '2026-12-01' } })
   })
 
+  it('menú: «Editar tarea» abre el formulario de esa tarea', async () => {
+    setup()
+    renderApp('/h/h1/chores')
+    fireEvent.click(await screen.findByRole('button', { name: 'Más opciones: Sacar la basura' }))
+    fireEvent.click(within(sheet()).getByRole('button', { name: 'Editar tarea' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Editar tarea' })
+    expect(within(dialog).getByLabelText(/Nombre|Título|Tarea/)).toHaveValue('Sacar la basura')
+  })
+
+  it('cambiar de vista limpia el aviso «Deshacer»', async () => {
+    setup()
+    renderApp('/h/h1/chores')
+    fireEvent.click(await screen.findByRole('button', { name: 'Hecho: Sacar la basura' }))
+    expect(await screen.findByRole('button', { name: 'Deshacer' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Todas las tareas' }))
+    expect(screen.queryByRole('button', { name: 'Deshacer' })).not.toBeInTheDocument()
+  })
+
   it('posponer a otro día: el error del servidor se ve en la hoja', async () => {
     const { send } = setup({
       action: () => {

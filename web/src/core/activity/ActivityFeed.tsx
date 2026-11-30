@@ -32,12 +32,13 @@ export function ActivityFeed({ householdId, timezone }: { householdId: string; t
     <div className="flex flex-col gap-3">
       <ul className="flex flex-col gap-2">
         {events.map((e) => {
-          const who = person(e.actor, e.expand?.actor?.name)
+          // No actor: the platform admin acting from outside the house; the sentence names them.
+          const who = e.actor ? person(e.actor, e.expand?.actor?.name) : { name: 'Administrador', color: '' }
           return (
             <li key={e.id} className="flex gap-3 rounded-2xl border border-slate-200 bg-white p-3">
               <Avatar name={who.name} color={who.color} size="sm" />
               <div className="flex min-w-0 flex-1 flex-col">
-                <p className="break-words font-semibold">{who.name}</p>
+                {e.actor && <p className="break-words font-semibold">{who.name}</p>}
                 <p className="break-words text-slate-700">{eventText(e, modules)}</p>
                 <time dateTime={toIsoUtc(e.created)} className="text-sm text-slate-600">{formatDateTime(e.created, timezone)}</time>
               </div>

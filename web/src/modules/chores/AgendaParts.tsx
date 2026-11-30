@@ -104,10 +104,10 @@ export function AgendaRow({ householdId, item, today, actions, showWho = true, s
   )
 }
 
-type MenuProps = { item: AgendaItem; today: string; actions: ChoreActions; onClose: () => void }
+type MenuProps = { item: AgendaItem; today: string; actions: ChoreActions; onClose: () => void; onEdit?: () => void }
 
 /** D6: posponer (mañana or a chosen day, up to the next vez: the server checks it) or saltar esta vez. */
-export function TaskMenu({ item, today, actions, onClose }: MenuProps) {
+export function TaskMenu({ item, today, actions, onClose, onEdit }: MenuProps) {
   const tomorrow = postponeDefault(item, today)
   const [day, setDay] = useState(tomorrow)
   const [error, setError] = useState<string | null>(null)
@@ -148,6 +148,11 @@ export function TaskMenu({ item, today, actions, onClose }: MenuProps) {
       >
         Saltar esta vez
       </Button>
+      {onEdit && (
+        <Button variant="secondary" onClick={onEdit}>
+          Editar tarea
+        </Button>
+      )}
       <p className="text-sm text-slate-600">Saltar cuenta como hecha para esta vez; la próxima le sigue tocando a la misma persona.</p>
     </div>
   )

@@ -227,6 +227,26 @@ func TestMemberEventsRecorded(t *testing.T) {
 	})
 }
 
+func TestAdminAddMemberRecordsActorlessEvent(t *testing.T) {
+	w := coretest.NewWorld(t, nil)
+	coretest.Run(t, w.App, []tests.ApiScenario{
+		{Name: "platform admin (not a member) add records no actor and a self-contained sentence", Method: http.MethodPost, URL: membersURL(coretest.HouseA), Body: coretest.Body(t, map[string]any{"email": "nuevo@example.test", "name": "Nuevo"}), Headers: w.Auth(coretest.Admin), ExpectedStatus: 200,
+			AfterTestFunc: func(t testing.TB, app *tests.TestApp, _ *http.Response) {
+				t.Helper()
+				rows, err := app.FindAllRecords("activity", dbx.HashExp{"household": coretest.HouseA, "action": "member_added"})
+				if err != nil || len(rows) != 1 {
+					t.Fatalf("member_added events = %d, err %v", len(rows), err)
+				}
+				if got := rows[0].GetString("actor"); got != "" {
+					t.Fatalf("actor = %q, want empty", got)
+				}
+				if got, want := rows[0].GetString("summary"), "El administrador ha añadido a Nuevo a la casa"; got != want {
+					t.Fatalf("summary = %q, want %q", got, want)
+				}
+			}},
+	})
+}
+
 func TestLeavingRecordsMemberRemoved(t *testing.T) {
 	w := coretest.NewWorld(t, nil)
 	app := w.App(t)

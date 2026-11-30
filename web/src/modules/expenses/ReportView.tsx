@@ -106,6 +106,7 @@ function ReportData({ report, currency, householdId, label, previousLabel }: Dat
       {report.months && (
         <BarList
           title="Por mes"
+          dimEmpty
           total={report.total}
           currency={currency}
           rows={report.months.map((m) => ({ key: m.month, label: monthLabel(m.month, { short: true }), amount: m.total }))}
@@ -125,7 +126,7 @@ function ReportData({ report, currency, householdId, label, previousLabel }: Dat
 type Row = { key: string; label: string; icon?: string; amount: number }
 
 /** Horizontal CSS bars; each row also says its amount and share (never length or color alone). */
-function BarList({ title, rows, total, currency }: { title: string; rows: Row[]; total: number; currency: string }) {
+function BarList({ title, rows, total, currency, dimEmpty = false }: { title: string; rows: Row[]; total: number; currency: string; dimEmpty?: boolean }) {
   const id = useId()
   return (
     <section className="flex flex-col gap-2">
@@ -134,13 +135,13 @@ function BarList({ title, rows, total, currency }: { title: string; rows: Row[];
         {rows.map((r) => {
           const pct = percentOf(r.amount, total)
           return (
-            <li key={r.key} className="flex flex-col gap-1">
-              <div className="flex items-baseline justify-between gap-2">
+            <li key={r.key} data-empty={dimEmpty && r.amount === 0 ? 'true' : undefined} className="flex flex-col gap-1">
+              <div className={`flex items-baseline justify-between gap-2 ${dimEmpty && r.amount === 0 ? 'text-slate-500' : ''}`}>
                 <span className="min-w-0 truncate first-letter:uppercase">
                   {r.icon && <span aria-hidden="true">{`${r.icon} `}</span>}
                   {r.label}
                 </span>
-                <span className="shrink-0 tabular-nums text-slate-800">
+                <span className={`shrink-0 tabular-nums ${dimEmpty && r.amount === 0 ? 'text-slate-500' : 'text-slate-800'}`}>
                   <strong>{formatMoney(r.amount, currency)}</strong>
                   {` · ${pct} %`}
                 </span>

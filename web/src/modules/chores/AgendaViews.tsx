@@ -7,17 +7,17 @@ import { ErrorState } from '../../ui/ErrorState'
 import { Sheet } from '../../ui/Sheet'
 import { Skeleton } from '../../ui/Skeleton'
 import { useMembership } from '../contract'
-import { agendaQuery, choresErrorMessage, tasksQuery, type Agenda, type AgendaItem } from './api'
+import { agendaQuery, choresErrorMessage, tasksQuery, type Agenda, type AgendaItem, type Task } from './api'
 import { AgendaRow, TaskMenu } from './AgendaParts'
 import { addDays, relativeDay } from './days'
 import { todayItems, usePersonName, type ChoreActions } from './hooks'
 
 export type AgendaTab = 'today' | 'week' | 'person'
 
-type Props = { householdId: string; tab: AgendaTab; actions: ChoreActions; onAdd: () => void }
+type Props = { householdId: string; tab: AgendaTab; actions: ChoreActions; onAdd: () => void; onEdit: (task: Task) => void }
 
 /** Hoy / Semana / Por persona (D8): all from the agenda; the web never computes repetitions. */
-export function AgendaSection({ householdId, tab, actions, onAdd }: Props) {
+export function AgendaSection({ householdId, tab, actions, onAdd, onEdit }: Props) {
   const agenda = useQuery(agendaQuery(householdId))
   const tasks = useQuery(tasksQuery(householdId))
   const [menu, setMenu] = useState<AgendaItem | null>(null)
@@ -25,6 +25,7 @@ export function AgendaSection({ householdId, tab, actions, onAdd }: Props) {
   if (agenda.isPending) return <Skeleton label="Cargando tareas…" />
   if (agenda.isError) return <ErrorState message={choresErrorMessage(agenda.error, { hub: true })} onRetry={() => void agenda.refetch()} />
   const a = agenda.data
+  const menuTask = menu ? tasks.data?.find((t) => t.id === menu.task) : undefined
   const rowProps = { householdId, today: a.today, actions, onMenu: setMenu }
 
   // No task at all (paused ones count): invite to create the first one.
@@ -43,7 +44,13 @@ export function AgendaSection({ householdId, tab, actions, onAdd }: Props) {
       {tab === 'person' && <PersonList householdId={householdId} agenda={a} rowProps={rowProps} />}
       {menu && (
         <Sheet open onClose={() => setMenu(null)} title={menu.title}>
-          <TaskMenu item={menu} today={a.today} actions={actions} onClose={() => setMenu(null)} />
+          <TaskMenu
+            item={menu}
+            today={a.today}
+            actions={actions}
+            onClose={() => setMenu(null)}
+            onEdit={menuTask ? () => { setMenu(null); onEdit(menuTask) } : undefined}
+          />
         </Sheet>
       )}
     </>

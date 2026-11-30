@@ -35,7 +35,12 @@ function ChoresHousehold({ householdId }: { householdId: string }) {
   const tabs = (label: string, list: [Tab, string][], cols: string) => (
     <div role="group" aria-label={label} className={`grid ${cols} gap-1 rounded-2xl bg-slate-100 p-1`}>
       {list.map(([id, text]) => (
-        <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)} className={tabCls}>
+        <button key={id} type="button" aria-pressed={tab === id} onClick={() => {
+            setTab(id)
+            actions.dismiss()
+          }}
+          className={tabCls}
+        >
           {text}
         </button>
       ))}
@@ -54,7 +59,7 @@ function ChoresHousehold({ householdId }: { householdId: string }) {
       </div>
       <ActionNotice actions={actions} />
       {(tab === 'today' || tab === 'week' || tab === 'person') && (
-        <AgendaSection householdId={householdId} tab={tab} actions={actions} onAdd={add} />
+        <AgendaSection householdId={householdId} tab={tab} actions={actions} onAdd={add} onEdit={(task) => setEditing({ task })} />
       )}
       {tab === 'tasks' && <TasksView householdId={householdId} onAdd={add} onEdit={(task) => setEditing({ task })} onSaid={setSaid} />}
       {tab === 'history' && <HistoryView householdId={householdId} actions={actions} />}
