@@ -61,7 +61,7 @@ func (Module) Register(app core.App) error {
 	app.OnRecordUpdate("household_modules").BindFunc(ensureDefaultsOnEnable)
 	app.OnRecordValidate(colCategories).BindFunc(validateCategory)
 	app.OnRecordValidate(colEntries).BindFunc(validateEntry)
-	app.OnRecordDeleteRequest(colCategories).BindFunc(refuseDeleteUsedCategory)
+	app.OnRecordDelete(colCategories).BindFunc(refuseDeleteUsedCategory)
 	app.OnRecordCreateRequest(colEntries).BindFunc(createEntryRequest)
 	app.OnRecordUpdateRequest(colEntries).BindFunc(updateEntryRequest)
 	app.OnServe().BindFunc(bindRoutes)

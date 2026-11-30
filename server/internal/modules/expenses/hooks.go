@@ -77,7 +77,7 @@ func ensureDefaultCategories(app core.App, household string) error {
 func validateCategory(e *core.RecordEvent) error {
 	r := e.Record
 	if !r.IsNew() && r.Original().GetString("household") != r.GetString("household") {
-		return fmt.Errorf("expenses: category %s cannot change household", r.Id)
+		return apis.NewBadRequestError("La casa de una categoría no se puede cambiar.", nil)
 	}
 	name := strings.TrimSpace(r.GetString("name"))
 	r.Set("name", name)
@@ -104,10 +104,22 @@ func validateCategory(e *core.RecordEvent) error {
 	return e.Next()
 }
 
-// refuseDeleteUsedCategory: through the records API only empty categories can
-// be deleted; the module route moves the entries first (D2).
-func refuseDeleteUsedCategory(e *core.RecordRequestEvent) error {
-	n, err := e.App.CountRecords(colEntries, dbx.HashExp{"household": e.Record.GetString("household"), "category": e.Record.Id})
+// refuseDeleteUsedCategory: only empty categories can be deleted; the module
+// route moves the entries first (D2). It runs inside the delete transaction
+// (OnRecordDelete, whatever the path), so an entry created concurrently can
+// never be removed by the category's cascade (#90). When the category goes
+// because its household was deleted (cascade: the household row is already
+// gone in this transaction), its entries go too and the check is skipped.
+func refuseDeleteUsedCategory(e *core.RecordEvent) error {
+	household := e.Record.GetString("household")
+	_, err := e.App.FindRecordById("households", household)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return e.Next()
+	case err != nil:
+		return err
+	}
+	n, err := e.App.CountRecords(colEntries, dbx.HashExp{"household": household, "category": e.Record.Id})
 	if err != nil {
 		return err
 	}
@@ -126,10 +138,11 @@ func validateEntry(e *core.RecordEvent) error {
 	var orig *core.Record
 	if !r.IsNew() {
 		orig = r.Original()
-		for _, f := range []string{"household", "created_by"} {
-			if orig.GetString(f) != r.GetString(f) {
-				return fmt.Errorf("expenses: field %q of entry %s cannot change", f, r.Id)
-			}
+		if orig.GetString("household") != r.GetString("household") {
+			return apis.NewBadRequestError("La casa de un gasto no se puede cambiar.", nil)
+		}
+		if orig.GetString("created_by") != r.GetString("created_by") {
+			return apis.NewBadRequestError("Quién creó un gasto no se puede cambiar.", nil)
 		}
 	}
 	household := r.GetString("household")
