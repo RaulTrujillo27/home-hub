@@ -16,6 +16,7 @@ import (
 	hubcore "github.com/raultrujillo27/home-hub/server/internal/core"
 	"github.com/raultrujillo27/home-hub/server/internal/modules"
 	"github.com/raultrujillo27/home-hub/server/internal/modules/board"
+	"github.com/raultrujillo27/home-hub/server/internal/modules/chores"
 	"github.com/raultrujillo27/home-hub/server/internal/modules/expenses"
 	"github.com/raultrujillo27/home-hub/server/internal/modules/shopping"
 	"github.com/raultrujillo27/home-hub/server/internal/webui"
@@ -24,6 +25,7 @@ import (
 // registered is the single place where modules are plugged in (CLAUDE.md rule 4).
 var registered = []modules.Module{
 	board.Module{},
+	chores.Module{},
 	expenses.Module{},
 	shopping.Module{},
 }

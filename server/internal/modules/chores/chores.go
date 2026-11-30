@@ -1,0 +1,47 @@
+// Package chores is the household chores module (docs/modules/chores.md):
+// tasks that repeat (every N days, on some weekdays or monthly), assigned to
+// a fixed person, by turns or to anyone, with a history of who did what.
+// Tasks are written through PocketBase's records API, guarded by the rules in
+// migrations.go and the hooks in hooks.go; the history is written only by the
+// module routes (done, skip, postpone, undo) and the agenda projects the next
+// veces. Due days are household-local days (recurrence.go).
+package chores
+
+import (
+	"github.com/pocketbase/pocketbase/core"
+)
+
+// ID is the module id.
+const ID = "chores"
+
+// Limits.
+const (
+	MaxTitle    = 60
+	MaxInterval = 365
+	MaxRotation = 20
+	// MaxAgendaDays is the longest agenda range, both ends included.
+	MaxAgendaDays = 31
+	// MaxFirstDays is how far ahead the first vez of a new task may be.
+	MaxFirstDays = 366
+)
+
+// Module plugs chores into cmd/hub/main.go. Importing the package registers
+// its migration.
+type Module struct{}
+
+// ID implements modules.Module.
+func (Module) ID() string { return ID }
+
+// Dependencies implements modules.Module: chores needs no other module.
+func (Module) Dependencies() []string { return nil }
+
+// Register implements modules.Module.
+func (Module) Register(app core.App) error {
+	app.OnRecordValidate(colTasks).BindFunc(validateTask)
+	app.OnRecordCreateRequest(colTasks).BindFunc(createTaskRequest)
+	app.OnRecordUpdateRequest(colTasks).BindFunc(updateTaskRequest)
+	// D7: whoever leaves a household leaves its rotations and fixed tasks.
+	app.OnRecordDelete("memberships").BindFunc(memberLeft)
+	app.OnServe().BindFunc(bindRoutes)
+	return nil
+}
