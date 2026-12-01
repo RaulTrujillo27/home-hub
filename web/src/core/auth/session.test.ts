@@ -1,9 +1,12 @@
 import { pb } from '../../lib/pb'
+import { registerNativePush, type PushPlatform } from '../../lib/native'
 import { queryClient } from '../../lib/queryClient'
 import { apiError, signIn } from '../../test/utils'
 import { forgetHashSecret, logout, refreshSession, safeRedirect, takeHashSecret } from './session'
 
 afterEach(() => {
+  registerNativePush(null)
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   pb.authStore.clear()
@@ -94,6 +97,108 @@ describe('logout', () => {
     vi.stubGlobal('indexedDB', { databases: async () => { throw new Error('x') } })
     vi.stubGlobal('caches', { keys: async () => { throw new Error('y') } })
     await expect(logout()).resolves.toBeUndefined()
+  })
+})
+
+const SUB = { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', keys: { p256dh: 'p', auth: 'a' } }
+
+/** A subscribed device; `log` records the order of push and cleanup steps. */
+function pushDevice(log: string[], subscribed = true) {
+  const platform = {
+    support: () => 'supported' as const,
+    permission: () => 'granted' as const,
+    requestPermission: vi.fn(async () => 'granted' as const),
+    current: vi.fn(async () => (subscribed ? SUB : null)),
+    subscribe: vi.fn(async () => SUB),
+    unsubscribe: vi.fn(async () => {
+      log.push('unsubscribe')
+    }),
+  } satisfies PushPlatform
+  registerNativePush(platform)
+  return platform
+}
+
+describe('logout con avisos activados en el dispositivo', () => {
+  it('borra la suscripción en el servidor con la sesión todavía activa y luego la desuscribe', async () => {
+    signIn()
+    const log: string[] = []
+    const device = pushDevice(log)
+    const send = vi.spyOn(pb, 'send').mockImplementation((async () => {
+      log.push(pb.authStore.isValid ? 'delete with session' : 'delete without session')
+    }) as never)
+    const off = pb.authStore.onChange(() => log.push('authStore cleared'))
+
+    await logout()
+    off()
+
+    expect(send).toHaveBeenCalledWith('/api/hub/push/subscriptions', { method: 'DELETE', body: { endpoint: SUB.endpoint }, requestKey: null })
+    expect(device.unsubscribe).toHaveBeenCalled()
+    expect(log).toEqual(['delete with session', 'unsubscribe', 'authStore cleared'])
+    expect(pb.authStore.isValid).toBe(false)
+  })
+
+  it.each([
+    ['falla el servidor', apiError(500, 'x')],
+    ['no hay conexión', apiError(0, 'Failed to fetch')],
+  ])('si %s, desuscribe igual y el resto de la limpieza sigue igual', async (_name, err) => {
+    signIn()
+    const log: string[] = []
+    const device = pushDevice(log)
+    vi.spyOn(pb, 'send').mockRejectedValue(err)
+    queryClient.setQueryData(['x'], 1)
+    localStorage.setItem('hub.lastHousehold', 'h1')
+    const del = vi.fn(async () => true)
+    vi.stubGlobal('caches', { keys: async () => ['api-data'], delete: del })
+
+    await expect(logout()).resolves.toBeUndefined()
+
+    expect(device.unsubscribe).toHaveBeenCalled()
+    expect(pb.authStore.isValid).toBe(false)
+    expect(queryClient.getQueryData(['x'])).toBeUndefined()
+    expect(localStorage.getItem('hub.lastHousehold')).toBeNull()
+    expect(del).toHaveBeenCalledWith('api-data')
+  })
+
+  it('no espera más de 3 s a un servidor que no responde', async () => {
+    vi.useFakeTimers()
+    signIn()
+    const device = pushDevice([])
+    vi.spyOn(pb, 'send').mockReturnValue(new Promise(() => {}) as never)
+    const done = vi.fn()
+    void logout().then(done)
+
+    await vi.advanceTimersByTimeAsync(2_900)
+    expect(done).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(200)
+    expect(done).toHaveBeenCalled()
+    expect(device.unsubscribe).toHaveBeenCalled()
+    expect(pb.authStore.isValid).toBe(false)
+  })
+
+  it('termina aunque el navegador falle al desuscribir', async () => {
+    signIn()
+    const device = pushDevice([])
+    device.unsubscribe.mockRejectedValue(new DOMException('x', 'AbortError'))
+    vi.spyOn(pb, 'send').mockResolvedValue(undefined as never)
+    await expect(logout()).resolves.toBeUndefined()
+    expect(pb.authStore.isValid).toBe(false)
+  })
+
+  it('sin suscripción en el dispositivo no llama al servidor', async () => {
+    signIn()
+    const device = pushDevice([], false)
+    const send = vi.spyOn(pb, 'send')
+    await logout()
+    expect(send).not.toHaveBeenCalled()
+    expect(device.unsubscribe).toHaveBeenCalled()
+  })
+
+  it('con la sesión ya rechazada solo desuscribe en el navegador', async () => {
+    const device = pushDevice([])
+    const send = vi.spyOn(pb, 'send')
+    await logout()
+    expect(send).not.toHaveBeenCalled()
+    expect(device.unsubscribe).toHaveBeenCalled()
   })
 })
 

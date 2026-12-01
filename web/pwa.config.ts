@@ -1,16 +1,15 @@
 import type { VitePWAOptions } from 'vite-plugin-pwa'
 
-/**
- * Paths answered by the Go server (API and the PocketBase dashboard). The
- * service worker never caches them nor answers them with the app shell, so no
- * household or user data can be served from a cache (see pwa-config.test.ts).
- */
-export const SERVER_PATHS = [/^\/api(\/|$)/, /^\/_(\/|$)/]
-
 const THEME = '#0f766e'
 
-/** vite-plugin-pwa: installable "Hub Familiar" with an app-shell-only service worker. */
+/**
+ * vite-plugin-pwa: installable "Hub Familiar". Our own service worker
+ * (src/sw.ts, injectManifest): app shell only plus the push handlers.
+ */
 export const pwaOptions: Partial<VitePWAOptions> = {
+  strategies: 'injectManifest',
+  srcDir: 'src',
+  filename: 'sw.ts',
   // A new version waits for the "Actualizar" button (UpdateNotice), never reloads mid-action.
   registerType: 'prompt',
   // Registered by UpdateNotice through virtual:pwa-register/react.
@@ -34,13 +33,11 @@ export const pwaOptions: Partial<VitePWAOptions> = {
       { src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
     ],
   },
-  workbox: {
+  injectManifest: {
     // App shell only: the built HTML, JS, CSS, manifest and icons from public/.
+    // Navigations fall back to index.html except the server paths
+    // (src/sw/server-paths.ts) and there is no runtime caching: both live in
+    // src/sw.ts and are checked by pwa-config.test.ts.
     globPatterns: ['**/*.{html,js,css,svg,png,ico,webmanifest}'],
-    navigateFallback: 'index.html',
-    navigateFallbackDenylist: SERVER_PATHS,
-    // No runtime caching at all: API responses always go to the network.
-    runtimeCaching: [],
-    cleanupOutdatedCaches: true,
   },
 }

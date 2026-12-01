@@ -80,6 +80,14 @@ go run ./cmd/hub vapid-keys
 
 **Envío.** Un worker vacía la bandeja justo después de publicar y en el cron del núcleo (cada minuto). Antes de enviar vuelve a comprobar pertenencia, módulo, preferencia y caducidad (`skipped` si algo falla). Como mucho una vez: la entrega se reclama antes de enviar y una que quedó a medias por una caída pasa a `failed` a los 5 min. Respuestas del servicio push: 2xx → `sent`; 404/410 → se borra la suscripción; 429/5xx o error de red → hasta 3 intentos mientras no caduque; otro 4xx → `failed`. Las peticiones salen por `safehttp` (solo `https`, solo los hosts de la lista, sin IPs internas, también tras redirecciones). Las entregas de más de 30 días se borran.
 
+**Web** (`web/src/core/push/`, `web/src/sw.ts`):
+
+- **Service worker** propio (`vite-plugin-pwa` en modo `injectManifest`, con `workbox-precaching` y `workbox-routing`): precachea el shell como antes, sin caché en tiempo de ejecución y sin responder `/api` ni `/_` con el shell. `push` **siempre** muestra una notificación (si el contenido no se puede leer: «Tienes un aviso nuevo»; iOS retira la suscripción si un push no muestra nada). `notificationclick` solo abre rutas de la app (`/…`; una URL externa o `//…` abre `/`): enfoca la ventana que ya está en esa ruta, lleva allí otra ventana abierta de la app o abre una nueva. Los manejadores son funciones puras en `web/src/sw/handlers.ts` con sus tests.
+- **Capa `core/push`:** pasa por `web/src/lib/native.ts` (ARCHITECTURE §9): hoy usa `PushManager` del navegador; en E9 la app nativa registra su transporte con `registerNativePush`. Estados del dispositivo: no compatible, iPhone sin instalar, bloqueados, sin activar y activados; más «el servidor no tiene avisos» (`enabled: false`).
+- **«Mi perfil» → «Avisos»:** «Activar en este dispositivo» (el permiso solo se pide al pulsar; si se deniega se explica cómo desbloquearlo, sin error), guía de iPhone (`IosSteps`) cuando falta instalar la app, «Enviar aviso de prueba», «Desactivar en este dispositivo» e interruptores por tipo agrupados por módulo (por persona, para todas sus casas). En un navegador sin avisos o en un iPhone sin instalar solo se explica por qué y no se llama al servidor.
+- **Al abrir la app con sesión** se reenvía la suscripción del dispositivo (upsert idempotente, una vez por usuario y carga).
+- **Cerrar sesión:** antes de borrar la sesión, `DELETE /api/hub/push/subscriptions` con un tope de 3 s y `unsubscribe()` en el navegador; si algo falla, el resto de la limpieza sigue igual. Si la sesión ya cayó (token rechazado), solo se desuscribe en el navegador y el siguiente envío recibe 410 y la borra.
+
 ## Enlace de acceso de emergencia
 
 Para cuando a alguien no le llega el código (correo caído, spam, bloqueo temporal por demasiados intentos). El enlace entra en la cuenta sin código, **sirve una sola vez y caduca en 24 h**; crear otro anula el anterior que no se haya usado. Envíalo solo a esa persona y por un canal privado.
@@ -119,7 +127,7 @@ Playwright levanta solo una pila desechable en puertos propios (no choca con `np
 | Servicio | Dirección | Qué es |
 |---|---|---|
 | Mailpit | SMTP `127.0.0.1:11025`, API `127.0.0.1:18025` | Captura los correos; los tests leen de su API los códigos y enlaces. |
-| Servidor Go | `127.0.0.1:18090` | Se compila y arranca con una carpeta de datos nueva en el temporal del sistema (`home-hub-e2e`, se borra en cada ejecución) y `HUB_ADMIN_EMAIL=admin@example.test`. |
+| Servidor Go | `127.0.0.1:18090` | Se compila y arranca con una carpeta de datos nueva en el temporal del sistema (`home-hub-e2e`, se borra en cada ejecución), `HUB_ADMIN_EMAIL=admin@example.test` y claves VAPID de usar y tirar generadas en cada ejecución (avisos activados). |
 | Web (`vite build` + `vite preview`) | `http://localhost:5174` | La web compilada con su service worker, con `/api` redirigido al servidor anterior (`HUB_API_URL`). |
 
 Los datos se siembran con la propia app, nunca tocando la base de datos: en `core.spec.ts` el admin entra con su código desde Mailpit y crea casas y códigos en `/admin`; en `shopping.spec.ts` se usa la misma API pública que la web (`web/e2e/support/seed.ts`: entrar por código, crear casas, añadir miembros, activar módulos). Los códigos y tokens solo se leen en memoria, nunca se imprimen. Las pruebas van en serie y cada persona entra una sola vez, porque el servidor limita los códigos por IP; por eso no hay reintentos de Playwright. Como `shopping.spec.ts` corre después de `core.spec.ts` y comparte ese límite (5 entradas cada 180 s), su siembra espera a que se libere la ventana cuando el servidor responde 429 (puede tardar hasta unos 3 minutos). La configuración está en `web/playwright.config.ts` y el arranque de servidores en `web/e2e/launch.mjs`.

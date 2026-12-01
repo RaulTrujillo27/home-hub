@@ -158,7 +158,7 @@ Construido en la épica E4 (#6, fases #76–#78); detalle funcional, decisiones 
 - **Conflictos** (los resuelve el servidor, §7.1): último en escribir gana **por campo** en orden de llegada; marcado gana sobre desmarcado no visto; borrado gana sobre edición (D1). Un rechazo sale de la cola con aviso visible.
 - **Realtime:** con conexión, suscripción a `shopping_items` y `shopping_lists`; la regla de lista de cada colección filtra los eventos por casa. Un evento antiguo no pisa uno nuevo (`rev`); al reconectar se re-sincroniza todo.
 - **Indicadores:** «Sin enviar» por producto, «N cambios sin enviar» global y aviso «Sin conexión», con texto e icono (no solo color).
-- **Service worker:** solo precachea el shell; **nunca** respuestas de `/api` (test de `runtimeCaching` vacío). Los datos sin conexión viven solo en Dexie.
+- **Service worker** (`web/src/sw.ts`, `injectManifest`): solo precachea el shell y atiende los avisos push; **nunca** guarda respuestas de `/api` ni de `/_` (sin caché en tiempo de ejecución; lo prueba `pwa-config.test.ts`). Los datos sin conexión viven solo en Dexie.
 - **Higiene:** cerrar sesión avisa si hay cambios sin enviar (D10) y borra todas las bases del usuario; un 403 de `/api/m` (expulsión, módulo desactivado) borra la base de esa casa.
 - **Límite actual:** la app debe abrirse con conexión; después la lista se usa sin red. Una recarga o apertura en frío sin red muestra el «Sin conexión» del shell, porque el layout de la casa pide la casa al servidor (los cambios pendientes se conservan). Cambiarlo es del núcleo y queda para una issue propia.
 
