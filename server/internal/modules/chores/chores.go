@@ -47,5 +47,5 @@ func (Module) Register(app core.App) error {
 	// D7: whoever leaves a household leaves its rotations and fixed tasks.
 	app.OnRecordDelete("memberships").BindFunc(memberLeft)
 	app.OnServe().BindFunc(bindRoutes)
-	return nil
+	return registerPush(app)
 }

@@ -1,6 +1,6 @@
 # Tareas de la casa (`chores`)
 
-Tareas domésticas **que se repiten** (cada N días, ciertos días de la semana o un día al mes), asignadas a una persona fija, por turnos o a cualquiera, con historial de quién hizo qué y cuándo. **Sin puntos, sin marcador, sin tareas sueltas de una vez, sin push ni modo sin conexión.** Sin dependencias. Código en `server/internal/modules/chores/` (servidor) y `web/src/modules/chores/` (web). Construido en la épica #7 (E5): servidor #97, web #98, e2e y documentación #99. Decisiones D1–D13 de #7, todas según la recomendación (gate 2, 30/11/2026):
+Tareas domésticas **que se repiten** (cada N días, ciertos días de la semana o un día al mes), asignadas a una persona fija, por turnos o a cualquiera, con historial de quién hizo qué y cuándo. **Sin puntos, sin marcador, sin tareas sueltas de una vez ni modo sin conexión.** Aviso push «Tareas de hoy» desde E8 (#141). Sin dependencias. Código en `server/internal/modules/chores/` (servidor) y `web/src/modules/chores/` (web). Construido en la épica #7 (E5): servidor #97, web #98, e2e y documentación #99. Decisiones D1–D13 de #7, todas según la recomendación (gate 2, 30/11/2026):
 
 | | Decisión |
 |---|---|
@@ -172,6 +172,15 @@ Widget (D9): «Quedan N para hoy (M atrasadas).», hasta 3 veces pendientes (pri
 
 Todo lo del módulo vive en la caché bajo su casa y la página se reinicia al cambiar de casa (vista, aviso y hojas no pasan de una a otra). Crear una tarea refresca la actividad. Diseño a 375 px con objetivos táctiles de 44 px o más; los títulos largos y los nombres largos se parten en varias líneas.
 
+## Push
+
+Aviso «Tareas de hoy» (E8, #141), tipo `chores.today`, activado por defecto (cada persona lo apaga en «Avisos»). Solo a través del núcleo `notify` (`server/internal/modules/chores/push.go`).
+
+- **Cuándo:** tarea `choresToday` del cron cada minuto. Para cada casa con el módulo activo cuya hora local esté **entre las 09:00 y las 12:00** se llama a `DueToday`; lo que no salga a las 09:00 (servidor caído) se recupera hasta las 12:00 (D6). La hora local sale de la zona de la casa y cubre los cambios de hora.
+- **Para quién y qué (D8):** un resumen por miembro con lo suyo (tarea fija o su turno), lo de «cualquiera» y lo atrasado de ambos. Quien no tiene nada no recibe aviso.
+- **Idempotencia:** clave `today:<casa>:<fecha local>`: uno por persona, casa y día.
+- **Texto** (análisis §6, D10): título «Casa Pérez · Tareas de hoy»; cuerpo «Hoy te tocan 3 tareas: Fregar, Basura y 1 más (1 atrasada)» o «Hoy te toca 1 tarea: Barrer». Abre `/h/<casa>/chores`. Caduca a las 23:59 locales; `Topic` y `Tag` `chores-<casa>`.
+
 ## Pruebas
 
 **Servidor** (`server/internal/modules/chores/*_test.go`):
@@ -188,4 +197,4 @@ Todo lo del módulo vive en la caché bajo su casa y la página se reinicia al c
 
 ## Fuera de alcance
 
-Puntos y marcador, tareas sueltas de una vez, recordatorios push (E8), modo sin conexión, subtareas, fotos de «hecho», estadísticas de reparto, «cada N semanas» y «último viernes del mes».
+Puntos y marcador, tareas sueltas de una vez, avisos push distintos del resumen de la mañana, modo sin conexión, subtareas, fotos de «hecho», estadísticas de reparto, «cada N semanas» y «último viernes del mes».

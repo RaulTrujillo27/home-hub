@@ -163,6 +163,15 @@ Con conexión, la web se suscribe a `shopping_items` y `shopping_lists` de la ca
 - **Expulsión o módulo desactivado:** un 403 de `/api/m` borra la base de esa casa y la pantalla explica por qué.
 - **Otra casa:** usa otra base y otras claves de caché; una persona de otra casa no ve la lista ni por URL ni por la API, y su `sync` responde 403.
 
+## Push
+
+Aviso «Cambios en la lista de la compra» (E8, #141), tipo `shopping.items_added`, **desactivado por defecto**: cada persona lo enciende en «Avisos». Solo a través del núcleo `notify` (`server/internal/modules/shopping/push.go`).
+
+- **Qué avisa (D9):** solo las altas de productos (`OnRecordAfterCreateSuccess` de `shopping_items`, tanto por `sync` como por `shopping.Service.AddItems`, así que **las altas desde `meals` cuentan**, a nombre de quien manda el menú). Marcar y borrar no avisan.
+- **Para quién:** el resto de la casa; **quien añade no recibe nada** y cada persona solo cuenta lo que añaden los demás.
+- **Agrupado:** grupo `shopping:<casa>`; el núcleo suma en el aviso pendiente de cada persona y lo envía tras 2 min sin altas y **como mucho uno cada 30 min por persona y casa**. Caduca a las 2 h (D6). `Tag` y `Topic` `shopping-<casa>`: el móvil sustituye el aviso anterior.
+- **Texto** (análisis §6, D10): título «Casa Pérez · Compra»; cuerpo «Ana ha añadido 4 cosas a Compra semanal» o «Ana y Luis han añadido 6 cosas» (con tres o más personas, «Ana, Luis y 1 más»). Nombre = apodo en la casa o, si no hay, el de la cuenta (nunca el email). La lista solo se nombra si todo lo agrupado está en la misma. **Nunca nombres de productos.** Abre `/h/<casa>/shopping`.
+
 ## Pruebas
 
 - **Go** (`server/internal/modules/shopping/*_test.go`): aislamiento de cada colección (`coretest.AssertIsolation`), módulo desactivado, sincronización (idempotencia, conflictos, D1), realtime sin fuga a otra casa, `shopping.Service` y actividad.
@@ -180,4 +189,4 @@ Con conexión, la web se suscribe a `shopping_items` y `shopping_lists` de la ca
 
 ## Fuera de alcance
 
-Push (E8), precios o presupuesto, fotos, compartir listas entre casas, catálogos o scraping de supermercados, fusión automática de duplicados (D7), generación desde recetas (E7, que usará `shopping.Service`), listas y orden de categorías sin conexión, y abrir la app en frío sin red (depende del núcleo, ver «Límite actual»).
+Avisos push al marcar o borrar (D9 de E8), precios o presupuesto, fotos, compartir listas entre casas, catálogos o scraping de supermercados, fusión automática de duplicados (D7), generación desde recetas (E7, que usará `shopping.Service`), listas y orden de categorías sin conexión, y abrir la app en frío sin red (depende del núcleo, ver «Límite actual»).

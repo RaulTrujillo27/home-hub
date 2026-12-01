@@ -1,13 +1,13 @@
 # Calendario (`calendar`)
 
-Calendario compartido de la casa: citas, cumpleaños, viajes, colegio y planes, **de una vez o que se repiten** (cada día, semana, mes o año), con quién va, lugar, notas, color y recordatorio. Todos los eventos son de toda la casa (sin eventos privados) y cualquier miembro crea, edita y borra cualquiera. **Sin integraciones (ICS, Google, Apple), sin cumpleaños automáticos y sin push hasta E8.** Sin dependencias. Código en `server/internal/modules/calendar/` (servidor) y `web/src/modules/calendar/` (web). Construido en la épica #131: servidor #132, web #133, solo lectura sin conexión, e2e y documentación #134. Decisiones de #131 aprobadas en el gate 2 (01/12/2026), todas según la recomendación:
+Calendario compartido de la casa: citas, cumpleaños, viajes, colegio y planes, **de una vez o que se repiten** (cada día, semana, mes o año), con quién va, lugar, notas, color y recordatorio. Todos los eventos son de toda la casa (sin eventos privados) y cualquier miembro crea, edita y borra cualquiera. **Sin integraciones (ICS, Google, Apple) ni cumpleaños automáticos.** Avisos push de evento nuevo y de recordatorio desde E8 (#141). Sin dependencias. Código en `server/internal/modules/calendar/` (servidor) y `web/src/modules/calendar/` (web). Construido en la épica #131: servidor #132, web #133, solo lectura sin conexión, e2e y documentación #134. Decisiones de #131 aprobadas en el gate 2 (01/12/2026), todas según la recomendación:
 
 | | Decisión |
 |---|---|
 | D1 | Repetición como **serie + excepciones**, expandida en el servidor para un rango. Ni una fila por aparición ni RRULE completa. La web nunca calcula repeticiones. |
 | D2 | Mensual 29, 30 o 31: en los meses sin ese día, **el último**. Anual 29 de febrero: el 28 en los años no bisiestos (como `chores`). |
 | D3 | Color: paleta fija de 8 colores por evento (azul por defecto); el color de cada persona ya está en su avatar. Sin etiquetas con nombre. |
-| D4 | Recordatorio: «Sin recordatorio», «10 minutos antes», «1 hora antes», «El día antes»; en todo el día solo «Sin recordatorio» y «El día antes». Solo se guarda (push en E8). |
+| D4 | Recordatorio: «Sin recordatorio», «10 minutos antes», «1 hora antes», «El día antes»; en todo el día solo «Sin recordatorio» y «El día antes». Se envía como aviso push desde E8 (ver «Push»). |
 | D5 | «Todos los días» cambia también las apariciones pasadas (no hay «este y los siguientes» en v1). |
 | D6 | Quien sale de la casa sigue en los eventos ya creados como «Antiguo miembro»; no se le puede añadir de nuevo. Sin hook sobre `memberships`. |
 | D7 | Sin deshacer el borrado; borrar pide confirmación. |
@@ -115,7 +115,7 @@ Módulo `web/src/modules/calendar/` (manifiesto en `module.ts`, registrado en `w
 
 - **Mes:** cuadrícula de 6 semanas desde el lunes, «‹ ›» y «Hoy»; hasta 3 puntos de color por día y «+N», con texto accesible («3 eventos»), nunca solo color; el día elegido con su lista debajo.
 - **Agenda:** los próximos 60 días agrupados por día («Hoy», «Mañana», «sáb 6 dic»), con «Ver más».
-- **Nuevo / editar (hoja inferior):** título, «Todo el día», inicio y fin (fin = inicio + 1 h por defecto), «Se repite» con resumen («Cada semana, los jueves») y aviso de «el último día» para 29–31, «Repetir hasta» opcional, quién (casillas con avatar y nombre; nadie = toda la casa), lugar, notas, color y recordatorio con la nota «Los avisos llegarán cuando la app tenga notificaciones».
+- **Nuevo / editar (hoja inferior):** título, «Todo el día», inicio y fin (fin = inicio + 1 h por defecto), «Se repite» con resumen («Cada semana, los jueves») y aviso de «el último día» para 29–31, «Repetir hasta» opcional, quién (casillas con avatar y nombre; nadie = toda la casa), lugar, notas, color y recordatorio.
 - **Detalle (hoja inferior):** cuándo, repetición, quién («Tú», nombre con avatar, «Antiguo miembro», «Toda la casa»), lugar, notas, recordatorio y color; «Editar» y «Borrar». En una serie, «Solo este día» / «Todos los días», con el aviso de los días sueltos que se pierden si cambia el tiempo. Borrar pide confirmación (D7).
 - **Widget:** lo que queda de hoy y mañana (máx. 3, todo el día primero) con hora, título y color; «Añadir evento» y «Ver calendario».
 
@@ -144,7 +144,17 @@ Solo lectura, **sin cola de cambios** (`offline.ts`):
 
 ## Push
 
-El recordatorio se guarda por evento y por aparición, pero **no se envía nada hasta E8 (#10)**: destinatarios, las personas del evento que sigan siendo miembros o toda la casa si no hay nadie (`calendar.Upcoming`). Sin aviso al crear eventos.
+Avisos push (E8, #141) solo a través del núcleo `notify` (`server/internal/modules/calendar/push.go`). Cada persona puede apagar cada tipo en «Avisos»; si el módulo se desactiva en la casa, no se envía nada.
+
+| Tipo | Interruptor | Por defecto | Cuándo | Para quién |
+|---|---|---|---|---|
+| `calendar.event_created` | «Eventos nuevos» | sí | Al crear un evento (la serie; editar o «solo este» no avisa). Un evento de una vez que ya terminó no se anuncia. | Las personas del evento o, si no hay ninguna, toda la casa; **nunca quien lo crea**. |
+| `calendar.reminder` | «Recordatorios de eventos» | sí | `10m` y `1h`: 10 min / 1 h antes del inicio. `1d`: a la misma hora local del día antes (23 o 25 h antes si cambia la hora). Todo el día con `1d`: **a las 20:00 locales del día antes** (D7). | Los destinatarios de `calendar.Upcoming`: las personas del evento que sigan en la casa o toda la casa (quien lo creó incluido si va). |
+
+- **Planificador:** tarea `calendarReminders` del cron cada minuto: para cada casa con el módulo activo, `Upcoming(ahora, ahora + 26 h)`. Se publica si la hora del aviso cae en `(ahora − 15 min, ahora]` (tras una caída, como mucho 15 min tarde; D6), la aparición aún no ha empezado y la hora del aviso **no es anterior al último cambio** del evento o de su aparición editada (un evento creado 5 min antes de empezar no manda el de 10 min).
+- **Idempotencia:** clave `reminder:<evento>:<día>:<inicio UTC>:<recordatorio>` (y `event:<id>` para el nuevo evento). Si se mueve el evento cambia el inicio y el recordatorio se arma otra vez; una aparición cancelada no aparece en `Upcoming` y no avisa; una aparición movida avisa a su hora nueva.
+- **Texto en la pantalla de bloqueo** (análisis §6, D10): título «Casa Pérez · Nuevo evento» / «Casa Pérez · Recordatorio»; cuerpo «Cena · jue 4 dic, 18:00», «Cena · hoy, 18:00», «Excursión · mañana (todo el día)», en la zona horaria de la casa. **Nunca lugar ni notas.** Abre `/h/<casa>/calendar`.
+- **Caducidad:** el evento nuevo, 24 h; el recordatorio, al empezar la aparición (urgencia alta).
 
 ## Pruebas
 

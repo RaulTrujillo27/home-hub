@@ -38,6 +38,8 @@ type Occurrence struct {
 
 	start       time.Time
 	first, last Day
+	// updated is the last change of the series or of the edited occurrence.
+	updated time.Time
 }
 
 // OccurrenceList is the answer of GET …/occurrences.
@@ -272,7 +274,7 @@ func occurrenceOf(r *core.Record, event string, sp Span, recurring bool, excepti
 		AllDay: r.GetBool("all_day"), Title: r.GetString("title"), Color: r.GetString("color"),
 		Members: members, Location: r.GetString("location"), HasNotes: r.GetString("notes") != "",
 		Reminder: r.GetString("reminder"), Recurring: recurring, Exception: exception,
-		start: sp.Start, first: sp.First, last: sp.Last,
+		start: sp.Start, first: sp.First, last: sp.Last, updated: r.GetDateTime("updated").Time(),
 	}
 }
 

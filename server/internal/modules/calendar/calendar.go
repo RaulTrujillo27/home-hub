@@ -1,7 +1,7 @@
 // Package calendar is the household calendar module (#131): events with or
 // without a time, single or repeating (daily, weekly, monthly, yearly), with
-// the people involved, place, notes, colour and a reminder (stored only; E8
-// sends them).
+// the people involved, place, notes, colour and a reminder, sent as push
+// notices (push.go, E8).
 //
 // A repeating event is one series (calendar_events) plus exceptions
 // (calendar_exceptions) for the occurrences edited or deleted one by one
@@ -78,5 +78,5 @@ func (Module) Register(app core.App) error {
 	app.OnRecordCreateRequest(colEvents).BindFunc(createEventRequest)
 	app.OnRecordUpdateRequest(colEvents).BindFunc(updateEventRequest)
 	app.OnServe().BindFunc(bindRoutes)
-	return nil
+	return registerPush(app)
 }
