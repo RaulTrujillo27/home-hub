@@ -303,7 +303,7 @@ describe('Crear y editar', () => {
     // Next whole hour in the household zone, ending an hour later.
     expect(within(sheet()).getByLabelText('Hora de inicio')).toHaveValue('12:00')
     expect(within(sheet()).getByLabelText('Hora de fin')).toHaveValue('13:00')
-    expect(within(sheet()).getByText('Los avisos llegarán cuando la app tenga notificaciones.')).toBeInTheDocument()
+    expect(within(sheet()).queryByText('Los avisos llegarán cuando la app tenga notificaciones.')).not.toBeInTheDocument()
     change('Título', 'Dentista')
     change('Día de inicio', '2026-12-03')
     change('Hora de inicio', '10:00')

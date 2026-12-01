@@ -159,7 +159,6 @@ export function EventEditor({ householdId, target, initial, recurring = false, o
       <Select label="Recordatorio" value={f.reminder} onChange={(e) => set({ reminder: e.target.value as EventForm['reminder'] })}>
         {reminderOptions(f.allDay).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
       </Select>
-      <p className="-mt-2 text-sm text-slate-600">Los avisos llegarán cuando la app tenga notificaciones.</p>
 
       <div aria-live="polite">
         {lost.length > 0 && (

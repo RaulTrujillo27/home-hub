@@ -225,6 +225,13 @@ func SetClock(app core.App, now func() time.Time) {
 	r.now = now
 }
 
+// Now is the service clock (time.Now in production, SetClock in tests), in
+// UTC. Module schedulers and hooks use it so that their decisions and
+// Publish's agree.
+func Now(app core.App) time.Time {
+	return rt(app).clock()
+}
+
 // Configure sets the VAPID keys and the Web Push sender over safehttp; nil
 // disables push.
 func Configure(app core.App, v *VAPID) {

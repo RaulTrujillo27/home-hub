@@ -52,5 +52,5 @@ func (Module) Register(app core.App) error {
 	app.OnRecordCreateRequest(colLists).BindFunc(recordListCreated)
 	app.OnRecordDeleteRequest(colLists).BindFunc(recordListDeleted)
 	app.OnServe().BindFunc(bindRoutes)
-	return nil
+	return registerPush(app)
 }
