@@ -3,6 +3,7 @@ package safehttp
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -161,5 +162,133 @@ func TestGetNon2xx(t *testing.T) {
 
 	if _, err := New(allowOnly(t, srv, Options{})).Get(context.Background(), srv.URL); err == nil {
 		t.Fatal("expected error for 404")
+	}
+}
+
+func newPost(t *testing.T, rawURL string) *http.Request {
+	t.Helper()
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, rawURL, strings.NewReader("payload"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return req
+}
+
+func TestDoBlocksLoopback(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("request reached the internal server")
+	}))
+	defer srv.Close()
+
+	_, err := New(Options{}).Do(newPost(t, srv.URL))
+	if !errors.Is(err, ErrBlockedDestination) {
+		t.Fatalf("expected ErrBlockedDestination, got %v", err)
+	}
+}
+
+func TestDoBlocksSchemes(t *testing.T) {
+	for _, u := range []string{"file:///etc/passwd", "ftp://example.com/x"} {
+		req, err := http.NewRequest(http.MethodPost, u, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := New(Options{}).Do(req); !errors.Is(err, ErrBlockedScheme) {
+			t.Errorf("%s: expected ErrBlockedScheme, got %v", u, err)
+		}
+	}
+}
+
+func TestDoHTTPSOnly(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("plain http request was sent")
+	}))
+	defer srv.Close()
+
+	_, err := New(allowOnly(t, srv, Options{HTTPSOnly: true})).Do(newPost(t, srv.URL))
+	if !errors.Is(err, ErrBlockedScheme) {
+		t.Fatalf("expected ErrBlockedScheme, got %v", err)
+	}
+}
+
+func TestDoAllowHost(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("request to a host outside the list was sent")
+	}))
+	defer srv.Close()
+
+	o := allowOnly(t, srv, Options{AllowHost: func(host string) bool { return host == "push.example.com" }})
+	_, err := New(o).Do(newPost(t, srv.URL))
+	if !errors.Is(err, ErrBlockedDestination) {
+		t.Fatalf("expected ErrBlockedDestination, got %v", err)
+	}
+}
+
+func TestDoBlocksRedirectOutsideAllowHost(t *testing.T) {
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("redirect target outside the list was reached")
+	}))
+	defer other.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, strings.Replace(other.URL, "127.0.0.1", "localhost", 1), http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+
+	o := allowOnly(t, srv, Options{AllowHost: func(host string) bool { return host == "127.0.0.1" }})
+	_, err := New(o).Do(newPost(t, srv.URL))
+	if !errors.Is(err, ErrBlockedDestination) {
+		t.Fatalf("expected ErrBlockedDestination, got %v", err)
+	}
+}
+
+func TestDoBlocksRedirectToInternal(t *testing.T) {
+	internal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("internal server reached through a redirect")
+	}))
+	defer internal.Close()
+	public := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, internal.URL, http.StatusTemporaryRedirect)
+	}))
+	defer public.Close()
+
+	_, err := New(allowOnly(t, public, Options{})).Do(newPost(t, public.URL))
+	if !errors.Is(err, ErrBlockedDestination) {
+		t.Fatalf("expected ErrBlockedDestination, got %v", err)
+	}
+}
+
+func TestDoOKReturnsStatusAndLimitsBody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.Header.Get("User-Agent") == "" || r.Header.Get("X-Test") != "1" {
+			t.Errorf("method %s, ua %q, header %q", r.Method, r.Header.Get("User-Agent"), r.Header.Get("X-Test"))
+		}
+		w.Header().Set("Transfer-Encoding", "chunked")
+		w.WriteHeader(http.StatusGone)
+		_, _ = w.Write([]byte(strings.Repeat("a", 2048)))
+	}))
+	defer srv.Close()
+
+	req := newPost(t, srv.URL)
+	req.Header.Set("X-Test", "1")
+	resp, err := New(allowOnly(t, srv, Options{MaxBytes: 1024})).Do(req)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusGone {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	if _, err := io.ReadAll(resp.Body); !errors.Is(err, ErrResponseTooLarge) {
+		t.Fatalf("expected ErrResponseTooLarge reading the body, got %v", err)
+	}
+}
+
+func TestCheckHost(t *testing.T) {
+	for _, h := range []string{"127.0.0.1", "10.0.0.1", "::1", "169.254.169.254", "localhost"} {
+		if err := CheckHost(context.Background(), h); !errors.Is(err, ErrBlockedDestination) {
+			t.Errorf("%s: expected ErrBlockedDestination, got %v", h, err)
+		}
+	}
+	if err := CheckHost(context.Background(), "8.8.8.8"); err != nil {
+		t.Errorf("public IP: %v", err)
 	}
 }

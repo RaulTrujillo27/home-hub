@@ -8,7 +8,9 @@
 //   - private, loopback, link-local, CGNAT (Tailscale), multicast and
 //     unspecified ranges are rejected, including IPv4-mapped IPv6;
 //   - environment proxies are ignored (a proxy would bypass the dial check);
-//   - overall timeout, redirect limit and response size limit.
+//   - overall timeout, redirect limit and response size limit;
+//   - optionally, https only and a host allowlist (Options.HTTPSOnly,
+//     Options.AllowHost), also checked on every redirect.
 package safehttp
 
 import (
@@ -20,6 +22,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -41,6 +44,12 @@ type Options struct {
 	MaxRedirects int           // default 5
 	MaxBytes     int64         // default 5 MiB
 	UserAgent    string        // default "HubFamiliar/1.0"
+	// HTTPSOnly rejects plain http, also on redirects.
+	HTTPSOnly bool
+	// AllowHost, when set, must accept the (lower-case) host of the request
+	// and of every redirect; otherwise the request fails with
+	// ErrBlockedDestination. The IP checks still apply to allowed hosts.
+	AllowHost func(host string) bool
 
 	// allowAddr lets tests whitelist specific loopback test servers.
 	allowAddr func(netip.AddrPort) bool
@@ -48,9 +57,11 @@ type Options struct {
 
 // Client fetches external URLs safely.
 type Client struct {
-	http     *http.Client
-	maxBytes int64
-	ua       string
+	http      *http.Client
+	maxBytes  int64
+	ua        string
+	httpsOnly bool
+	allowHost func(string) bool
 }
 
 // New returns a Client with the given options.
@@ -96,20 +107,106 @@ func New(opts Options) *Client {
 	}
 
 	maxRedirects := opts.MaxRedirects
-	return &Client{
-		maxBytes: opts.MaxBytes,
-		ua:       opts.UserAgent,
-		http: &http.Client{
-			Timeout:   opts.Timeout,
-			Transport: transport,
-			CheckRedirect: func(req *http.Request, via []*http.Request) error {
-				if len(via) >= maxRedirects {
-					return ErrTooManyRedirects
-				}
-				return checkScheme(req.URL)
-			},
+	c := &Client{
+		maxBytes:  opts.MaxBytes,
+		ua:        opts.UserAgent,
+		httpsOnly: opts.HTTPSOnly,
+		allowHost: opts.AllowHost,
+	}
+	c.http = &http.Client{
+		Timeout:   opts.Timeout,
+		Transport: transport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= maxRedirects {
+				return ErrTooManyRedirects
+			}
+			return c.checkURL(req.URL)
 		},
 	}
+	return c
+}
+
+// checkURL applies the scheme and host checks of this client.
+func (c *Client) checkURL(u *url.URL) error {
+	if err := checkScheme(u); err != nil {
+		return err
+	}
+	if c.httpsOnly && u.Scheme != "https" {
+		return ErrBlockedScheme
+	}
+	if c.allowHost != nil && !c.allowHost(strings.ToLower(u.Hostname())) {
+		return fmt.Errorf("%w: host not in the allowlist", ErrBlockedDestination)
+	}
+	return nil
+}
+
+// Do sends req (any method, with its headers and body) with the same
+// protections as Get, plus HTTPSOnly and AllowHost. Unlike Get, any status is
+// returned as a response: the caller checks it and closes the body. Reading
+// more than MaxBytes of the body fails with ErrResponseTooLarge.
+func (c *Client) Do(req *http.Request) (*http.Response, error) {
+	if req == nil || req.URL == nil {
+		return nil, fmt.Errorf("safehttp: nil request")
+	}
+	if err := c.checkURL(req.URL); err != nil {
+		return nil, err
+	}
+	if req.Header.Get("User-Agent") == "" {
+		req.Header.Set("User-Agent", c.ua)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.ContentLength > c.maxBytes {
+		resp.Body.Close()
+		return nil, ErrResponseTooLarge
+	}
+	resp.Body = &limitedBody{rc: resp.Body, left: c.maxBytes}
+	return resp, nil
+}
+
+// limitedBody fails with ErrResponseTooLarge once more than left bytes are read.
+type limitedBody struct {
+	rc   io.ReadCloser
+	left int64
+}
+
+func (b *limitedBody) Read(p []byte) (int, error) {
+	if b.left < 0 {
+		return 0, ErrResponseTooLarge
+	}
+	if int64(len(p)) > b.left+1 {
+		p = p[:b.left+1]
+	}
+	n, err := b.rc.Read(p)
+	b.left -= int64(n)
+	if b.left < 0 {
+		return n - int(-b.left), ErrResponseTooLarge
+	}
+	return n, err
+}
+
+func (b *limitedBody) Close() error { return b.rc.Close() }
+
+// CheckHost resolves host (a name or an IP literal) and fails with
+// ErrBlockedDestination if any of its addresses is in a blocked range. Use it
+// to reject a URL up front (e.g. when it is saved); Get and Do still check
+// the IP at dial time.
+func CheckHost(ctx context.Context, host string) error {
+	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil {
+		return fmt.Errorf("safehttp: resolve host: %w", err)
+	}
+	if len(addrs) == 0 {
+		return fmt.Errorf("%w: host has no addresses", ErrBlockedDestination)
+	}
+	for _, a := range addrs {
+		if isBlockedIP(a) {
+			return ErrBlockedDestination
+		}
+	}
+	return nil
 }
 
 // Get fetches rawURL and returns at most MaxBytes of its body.
@@ -119,7 +216,7 @@ func (c *Client) Get(ctx context.Context, rawURL string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("safehttp: invalid url: %w", err)
 	}
-	if err := checkScheme(u); err != nil {
+	if err := c.checkURL(u); err != nil {
 		return nil, err
 	}
 

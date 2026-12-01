@@ -14,6 +14,8 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/hook"
 	"github.com/pocketbase/pocketbase/tools/router"
+
+	"github.com/raultrujillo27/home-hub/server/internal/core/notify"
 )
 
 const rateLimitMessage = "Demasiadas peticiones. Espera un momento y vuelve a intentarlo."
@@ -116,7 +118,7 @@ func applyEnv(app core.App, getenv func(string) string) error {
 	return ApplyBackups(app, getenv)
 }
 
-// ConfigureFromEnv applies SMTP, the trusted proxy, backups and the initial
+// ConfigureFromEnv applies SMTP, the trusted proxy, backups, VAPID and the initial
 // admin when the server starts (after migrations) and keeps env secrets out
 // of the database. Invalid values stop the server with a Spanish message.
 // Call it once from cmd/hub/main.go with os.Getenv.
@@ -149,6 +151,8 @@ func ConfigureFromEnv(app core.App, getenv func(string) string) {
 	app.OnModelUpdateExecute().BindFunc(stripEnvSettings)
 	// Heartbeat and VM update marker after each backup.
 	RegisterBackupHooks(app, getenv, safePing())
+	// VAPID_* (push): none → push disabled; partial or invalid → no start.
+	notify.ConfigureFromEnv(app, getenv)
 }
 
 func stripEnvSettings(e *core.ModelEvent) error {

@@ -14,6 +14,7 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 
 	hubcore "github.com/raultrujillo27/home-hub/server/internal/core"
+	"github.com/raultrujillo27/home-hub/server/internal/core/notify"
 	"github.com/raultrujillo27/home-hub/server/internal/modules"
 	"github.com/raultrujillo27/home-hub/server/internal/modules/board"
 	"github.com/raultrujillo27/home-hub/server/internal/modules/calendar"
@@ -44,6 +45,15 @@ func main() {
 		}
 		return
 	}
+	// `hub vapid-keys`: new VAPID key pair for .env, to stdout only; handled
+	// before PocketBase so it never opens pb_data.
+	if len(os.Args) > 1 && os.Args[1] == "vapid-keys" {
+		if err := notify.WriteVAPIDKeys(os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "vapid-keys:", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	app := pocketbase.New()
 
@@ -51,8 +61,8 @@ func main() {
 	if err := hubcore.Register(app); err != nil {
 		log.Fatal(err)
 	}
-	// SMTP_*, HUB_TRUSTED_PROXY_HEADER, backups (HUB_BACKUP_*, S3_*) and
-	// HUB_ADMIN_EMAIL, applied on serve (after migrations).
+	// SMTP_*, HUB_TRUSTED_PROXY_HEADER, backups (HUB_BACKUP_*, S3_*),
+	// VAPID_* and HUB_ADMIN_EMAIL, applied on serve (after migrations).
 	hubcore.ConfigureFromEnv(app, os.Getenv)
 	// `hub access-link <email>`: emergency link printed to stdout only.
 	app.RootCmd.AddCommand(hubcore.NewAccessLinkCommand(app))

@@ -42,7 +42,42 @@ Se leen del entorno del proceso (en desarrollo, `npm run dev` carga `.env`; en D
 | `S3_FORCE_PATH_STYLE` | No | `false` | `true` si el proveedor exige rutas `endpoint/bucket`. |
 | `HUB_BACKUP_PING_URL` | No | vacío | URL `https://` de latido de Healthchecks.io tras cada copia correcta (`<url>/fail` si falla), por `safehttp`. Si el latido falla se registra en el log sin la URL; la copia sigue siendo válida. |
 | `HUB_IMAGE_TAG`, `TS_HOSTNAME`, `TS_AUTHKEY` | Solo `compose.yaml` | `stable`, `hub`, vacío | Versión de la imagen, nombre de la máquina en el tailnet (parte de la URL) y clave de Tailscale del primer arranque. El servidor no las lee. `TS_AUTHKEY` va en `tailscale.env` (plantilla `deploy/tailscale.env.example`), que solo lee el contenedor `tailscale`. |
-| `VAPID_*` | — | — | Reservadas para push (E8); el núcleo aún no las usa. |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Todas o ninguna | vacías (avisos push desactivados) | Claves de los avisos push (E8), generadas con `hub vapid-keys` (ver abajo). Las claves en base64url (P-256); `VAPID_SUBJECT` es `mailto:<tu email>` o una URL `https://` (Apple rechaza los inventados o `localhost`). Sin claves, el servidor arranca con los avisos desactivados (`/api/hub/push/config` responde `enabled: false`); `VAPID_SUBJECT` sola (la plantilla la trae) no los activa. Si falta alguna, no son válidas o no forman pareja, el servidor no arranca y dice cuál. La privada solo vive en memoria: nunca sale en logs, respuestas ni errores. **Cambiarlas invalida todas las suscripciones**: cada persona tendría que volver a activar los avisos. |
+
+## Avisos push (E8)
+
+**Claves VAPID.** El binario imprime un par nuevo solo en la salida estándar, sin abrir `pb_data`. Copia las dos líneas al `.env` y añade `VAPID_SUBJECT`. Guárdalas también en el gestor de contraseñas: el `.env` no va en las copias de seguridad.
+
+```sh
+# Docker (imagen de deploy/)
+docker compose -f deploy/compose.yaml run --rm --no-deps hub /app/hub vapid-keys
+
+# Binario local (desde server/)
+go run ./cmd/hub vapid-keys
+```
+
+**Datos.** Son de la persona, no de una casa (excepción razonada a la regla 2): `push_subscriptions` (un dispositivo por `endpoint`, máximo 10 por persona), `push_preferences` (un interruptor por persona y tipo, para todas sus casas) y `push_deliveries` (bandeja de salida, registro de enviados e idempotencia por `user + type + key`). Solo la dueña lee sus suscripciones y preferencias; nadie escribe por la API de registros (solo las rutas de abajo y el backend) y `push_deliveries` es solo del backend. Lo prueba `coretest.AssertOwnerOnly`.
+
+**Rutas** (sesión obligatoria; límite por persona de `/api/hub/`, 30 por minuto):
+
+| Método y ruta | Cuerpo | Respuesta |
+|---|---|---|
+| `GET /api/hub/push/config` | — | `{ enabled, publicKey }` |
+| `POST /api/hub/push/subscriptions` | `{ endpoint, keys: { p256dh, auth } }` | 204. Upsert por `endpoint`; si era de otra persona, pasa a quien llama. 400 si los avisos están desactivados, el endpoint no es `https` de un servicio push conocido (FCM, Mozilla, Apple, Microsoft) o resuelve a una IP interna, o las claves no son válidas. |
+| `DELETE /api/hub/push/subscriptions` | `{ endpoint }` | 204 siempre; solo borra si es de quien llama. |
+| `GET /api/hub/push/preferences` | — | `{ types: [{ type, module, label, enabled }] }`: los tipos de los módulos activos en alguna casa de la persona, con su valor efectivo. |
+| `PUT /api/hub/push/preferences` | `{ "<tipo>": true/false }` | Igual que el GET. 400 si algún tipo no existe o no está en el catálogo de la persona (no se guarda nada). |
+| `POST /api/hub/push/test` | — | `{ sent }`: aviso de prueba solo a los dispositivos propios. 400 sin avisos o sin dispositivos; 429 si hubo otro hace menos de un minuto. |
+
+**Para los módulos** (`internal/core/notify`; nunca importan `webpush-go` ni otro módulo):
+
+- `notify.RegisterType(app, notify.Type{ID: "<módulo>.<nombre>", Module, Label, Default, Format})` en su `Register`.
+- `notify.Publish(app, notify.Notice{Household, Type, Recipients, Actor, Key, Title, Body, URL, Tag, Topic, NotBefore, ExpiresAt, Urgency})`. Descarta a quien no es miembro de esa casa y al `Actor`; con el módulo desactivado o la preferencia apagada la entrega queda `skipped`. Misma `Key` → una sola entrega. `URL` es una ruta de la app (`/…`). Título ≤ 80 caracteres, payload ≤ 3 KB; nada de lugares, notas, productos, emails ni importes. Dentro de un hook, pasa la app de la transacción.
+- Agrupables (`Group` + `Count` y `Type.Format`): se acumulan por persona y grupo; se envían tras 2 min de calma y como mucho uno cada 30 min.
+- `notify.HouseholdsWithModule(app, id)`: casas a recorrer en los cron de cada módulo.
+- Tests: `notify.SetSender(app, falso)`, `notify.SetClock(app, reloj)` y `notify.Dispatch(app)`.
+
+**Envío.** Un worker vacía la bandeja justo después de publicar y en el cron del núcleo (cada minuto). Antes de enviar vuelve a comprobar pertenencia, módulo, preferencia y caducidad (`skipped` si algo falla). Como mucho una vez: la entrega se reclama antes de enviar y una que quedó a medias por una caída pasa a `failed` a los 5 min. Respuestas del servicio push: 2xx → `sent`; 404/410 → se borra la suscripción; 429/5xx o error de red → hasta 3 intentos mientras no caduque; otro 4xx → `failed`. Las peticiones salen por `safehttp` (solo `https`, solo los hosts de la lista, sin IPs internas, también tras redirecciones). Las entregas de más de 30 días se borran.
 
 ## Enlace de acceso de emergencia
 
