@@ -109,7 +109,12 @@ export function resetPushResync() {
 export async function forgetPushDevice(): Promise<void> {
   resyncedFor = null
   const p = pushPlatform()
-  if (p.support() !== 'supported') return
+  try {
+    // A native platform (E9) may throw here; logout must still go on.
+    if (p.support() !== 'supported') return
+  } catch {
+    return
+  }
   let endpoint: string | undefined
   try {
     endpoint = (await withTimeout(p.current(), LOGOUT_BROWSER_MS))?.endpoint
