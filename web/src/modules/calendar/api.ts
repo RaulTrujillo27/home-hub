@@ -2,10 +2,12 @@
 // "todos", delete "todos", the detail); occurrences of a range and "solo
 // este" through /api/m/calendar. The web never computes repetitions: every
 // day comes from GET /occurrences. Every cache key lives under its household.
+// Reads keep a copy on the device for read-only use without network (offline.ts).
 import { queryOptions } from '@tanstack/react-query'
 import { ClientResponseError, type RecordModel } from 'pocketbase'
 import { pb } from '../../lib/pb'
 import { expectedMessage, moduleKey } from '../contract'
+import { withDeviceCopy, withDeviceRecord } from './offline'
 import type { RepeatKind } from './repeat'
 
 export const CALENDAR_ID = 'calendar'
@@ -83,14 +85,20 @@ const base = (householdId: string) => `/api/m/calendar/households/${encodeURICom
 const throwOnError = (err: unknown) => calendarErrorMessage(err, { hub: true }) === null
 const retry = (count: number, err: unknown) => throwOnError(err) && count < 1
 
-/** Occurrences covering [from, to] (household days, 1–62 days). */
+// A copy read from the device is stale at once: it is asked again when the network returns.
+const STALE_MS = 30_000
+const staleTime = (q: { state: { data?: { fromDevice?: number } } }) => (q.state.data?.fromDevice ? 0 : STALE_MS)
+
+/** Occurrences covering [from, to] (household days, 1–62 days); without network, the copy already seen. */
 export const occurrencesQuery = (householdId: string, from: string, to: string) =>
   queryOptions({
     queryKey: occurrencesKey(householdId, from, to),
-    queryFn: () => {
-      const q = new URLSearchParams({ from, to })
-      return pb.send<OccurrenceList>(`${base(householdId)}/occurrences?${q}`, { method: 'GET', requestKey: null })
-    },
+    queryFn: () =>
+      withDeviceCopy(householdId, from, to, () => {
+        const q = new URLSearchParams({ from, to })
+        return pb.send<OccurrenceList>(`${base(householdId)}/occurrences?${q}`, { method: 'GET', requestKey: null })
+      }),
+    staleTime,
     retry,
     throwOnError,
   })
@@ -98,20 +106,25 @@ export const occurrencesQuery = (householdId: string, from: string, to: string) 
 const recordThrow = (err: unknown) => calendarErrorMessage(err) === null
 const recordRetry = (count: number, err: unknown) => recordThrow(err) && count < 1
 
-/** The event (series) with its notes and repetition. */
+/** The event (series) with its notes and repetition; without network, the copy already seen. */
 export const eventQuery = (householdId: string, eventId: string) =>
   queryOptions({
     queryKey: eventKey(householdId, eventId),
-    queryFn: () => pb.collection('calendar_events').getOne<CalendarEvent>(eventId, { requestKey: null }),
+    queryFn: () =>
+      withDeviceRecord(householdId, 'event', eventId, () => pb.collection('calendar_events').getOne<CalendarEvent>(eventId, { requestKey: null })),
+    staleTime,
     retry: recordRetry,
     throwOnError: recordThrow,
   })
 
-/** A modified occurrence (its own notes). */
+/** A modified occurrence (its own notes); without network, the copy already seen. */
 export const exceptionQuery = (householdId: string, exceptionId: string) =>
   queryOptions({
     queryKey: exceptionKey(householdId, exceptionId),
-    queryFn: () => pb.collection('calendar_exceptions').getOne<CalendarException>(exceptionId, { requestKey: null }),
+    queryFn: () =>
+      withDeviceRecord(householdId, 'exception', exceptionId, () =>
+        pb.collection('calendar_exceptions').getOne<CalendarException>(exceptionId, { requestKey: null })),
+    staleTime,
     retry: recordRetry,
     throwOnError: recordThrow,
   })

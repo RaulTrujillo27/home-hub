@@ -5,7 +5,8 @@ import { Skeleton } from '../../ui/Skeleton'
 import { calendarErrorMessage, occurrencesQuery, type Occurrence } from './api'
 import { dayLabel, monthGrid, monthLabel, monthOf, WEEKDAY_INITIALS, type Month } from './days'
 import { groupByDay, useHouseholdZone } from './hooks'
-import { ColorDot, OccurrenceRow } from './parts'
+import { useReadOnly } from './offline'
+import { ColorDot, OccurrenceRow, ReadOnlyNotice } from './parts'
 
 type Props = {
   householdId: string
@@ -27,6 +28,7 @@ export function MonthView({ householdId, month, selected, today, onMonth, onToda
   const from = grid[0]!
   const to = grid[grid.length - 1]!
   const q = useQuery(occurrencesQuery(householdId, from, to))
+  const readOnly = useReadOnly(householdId)
   const label = monthLabel(month)
 
   let content
@@ -37,6 +39,7 @@ export function MonthView({ householdId, month, selected, today, onMonth, onToda
     const list = byDay.get(selected) ?? []
     content = (
       <>
+        {readOnly && <ReadOnlyNotice savedAt={q.data.fromDevice ?? q.dataUpdatedAt} />}
         <div aria-hidden="true" className="grid grid-cols-7 text-center text-sm font-semibold text-slate-600">
           {WEEKDAY_INITIALS.map(([initial, name]) => <span key={name}>{initial}</span>)}
         </div>

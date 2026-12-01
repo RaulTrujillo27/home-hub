@@ -3,6 +3,7 @@ import type { Occurrence } from './api'
 import { colorHex } from './editor'
 import { timeRange, untilLabel } from './labels'
 import type { PersonChip } from './hooks'
+import { ageLabel } from './offline'
 
 /** Event colour (decorative: the colour name is written where it matters). */
 export function ColorDot({ color, className = 'size-3' }: { color: string; className?: string }) {
@@ -51,5 +52,15 @@ export function PeopleList({ people }: { people: PersonChip[] }) {
         </li>
       ))}
     </ul>
+  )
+}
+
+/** Without network: what is shown is a copy (its age) and nothing can be changed. */
+export function ReadOnlyNotice({ savedAt }: { savedAt: number }) {
+  return (
+    <div role="status" className="rounded-2xl border border-slate-300 bg-slate-100 p-3 text-sm text-slate-800">
+      <p className="font-semibold">Sin conexión · solo lectura</p>
+      <p>{`${ageLabel(savedAt)}. Para crear, editar o borrar necesitas conexión.`}</p>
+    </div>
   )
 }

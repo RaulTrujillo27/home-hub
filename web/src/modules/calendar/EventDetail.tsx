@@ -10,7 +10,8 @@ import { colorName, formFrom, reminderLabel } from './editor'
 import { EventEditor } from './EventEditor'
 import { useDeleteEvent, useHouseholdZone, usePeople } from './hooks'
 import { timeRange } from './labels'
-import { ColorDot, PeopleList } from './parts'
+import { useReadOnly } from './offline'
+import { ColorDot, PeopleList, ReadOnlyNotice } from './parts'
 import { repeatSummary } from './repeat'
 
 type Step = 'view' | 'edit-choice' | 'delete-choice' | 'edit-one' | 'edit-all'
@@ -63,7 +64,7 @@ export function EventDetail({ householdId, occurrence: o, onClose, onDone }: Pro
         </div>
       )
     } else {
-      body = <Details occurrence={o} event={event.data} notes={notes} householdId={householdId}
+      body = <Details occurrence={o} event={event.data} notes={notes} householdId={householdId} savedAt={event.data.fromDevice ?? event.dataUpdatedAt}
         onEdit={() => setStep(o.recurring ? 'edit-choice' : 'edit-all')} onDelete={() => setStep('delete-choice')} />
     }
   }
@@ -75,9 +76,12 @@ export function EventDetail({ householdId, occurrence: o, onClose, onDone }: Pro
   )
 }
 
-type DetailsProps = { householdId: string; occurrence: Occurrence; event: CalendarEvent; notes: string; onEdit: () => void; onDelete: () => void }
+type DetailsProps = {
+  householdId: string; occurrence: Occurrence; event: CalendarEvent; notes: string; savedAt: number; onEdit: () => void; onDelete: () => void
+}
 
-function Details({ householdId, occurrence: o, event, notes, onEdit, onDelete }: DetailsProps) {
+function Details({ householdId, occurrence: o, event, notes, savedAt, onEdit, onDelete }: DetailsProps) {
+  const readOnly = useReadOnly(householdId)
   const timeZone = useHouseholdZone(householdId)
   const people = usePeople(householdId)
   const first = o.days[0] ?? o.day
@@ -86,6 +90,7 @@ function Details({ householdId, occurrence: o, event, notes, onEdit, onDelete }:
   const seriesUntil = event.repeat_until ? localDay(event.repeat_until, timeZone) : ''
   return (
     <div className="flex flex-col gap-4">
+      {readOnly && <ReadOnlyNotice savedAt={savedAt} />}
       <dl className="flex flex-col gap-3">
         <Item label="Cuándo">
           <p className="first-letter:uppercase">{last !== first ? `Del ${dayLabel(first)} al ${dayLabel(last)}` : dayLabel(first)}</p>
@@ -106,8 +111,8 @@ function Details({ householdId, occurrence: o, event, notes, onEdit, onDelete }:
         </Item>
       </dl>
       <div className="flex gap-2">
-        <Button className="flex-1" onClick={onEdit}>Editar</Button>
-        <Button variant="secondary" className="text-red-700" onClick={onDelete}>Borrar</Button>
+        <Button className="flex-1" disabled={readOnly} onClick={onEdit}>Editar</Button>
+        <Button variant="secondary" className="text-red-700" disabled={readOnly} onClick={onDelete}>Borrar</Button>
       </div>
     </div>
   )
@@ -127,6 +132,7 @@ type DeleteProps = { householdId: string; occurrence: Occurrence; onBack: () => 
 /** Confirmation (D7: no undo); on a series, only this day or all of them. */
 function DeleteChoice({ householdId, occurrence: o, onBack, onDone }: DeleteProps) {
   const remove = useDeleteEvent(householdId)
+  const readOnly = useReadOnly(householdId)
   const one = remove.variables?.kind === 'one'
   const error = remove.error ? calendarErrorMessage(remove.error, { hub: one }) : null
   const run = (kind: 'one' | 'all') =>
@@ -138,15 +144,15 @@ function DeleteChoice({ householdId, occurrence: o, onBack, onDone }: DeleteProp
       {o.recurring ? (
         <>
           <p className="text-slate-800">¿Qué quieres borrar?</p>
-          <Button variant="danger" disabled={remove.isPending} onClick={() => run('one')}>Solo este día</Button>
-          <Button variant="danger" disabled={remove.isPending} onClick={() => run('all')}>Todos los días</Button>
+          <Button variant="danger" disabled={remove.isPending || readOnly} onClick={() => run('one')}>Solo este día</Button>
+          <Button variant="danger" disabled={remove.isPending || readOnly} onClick={() => run('all')}>Todos los días</Button>
           <p className="text-sm text-slate-600">«Todos los días» borra el evento entero, también los días pasados. No se puede deshacer.</p>
         </>
       ) : (
         <>
           <p className="text-slate-800">{`¿Borrar «${o.title}»?`}</p>
           <p className="text-sm text-slate-600">No se puede deshacer.</p>
-          <Button variant="danger" disabled={remove.isPending} onClick={() => run('all')}>{remove.isPending ? 'Borrando…' : 'Sí, borrar'}</Button>
+          <Button variant="danger" disabled={remove.isPending || readOnly} onClick={() => run('all')}>{remove.isPending ? 'Borrando…' : 'Sí, borrar'}</Button>
         </>
       )}
       {error && <p role="alert" className="text-sm font-medium text-red-700">{error}</p>}

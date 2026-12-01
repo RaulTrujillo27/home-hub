@@ -10,6 +10,7 @@ import {
   type EventForm, type FormProblems,
 } from './editor'
 import { usePeople, useSaveEvent, useHouseholdZone, type SaveTarget } from './hooks'
+import { useReadOnly } from './offline'
 import { REPEAT_OPTIONS, repeatSummary, repeatWarning, type RepeatKind } from './repeat'
 
 type Props = {
@@ -31,6 +32,7 @@ export function EventEditor({ householdId, target, initial, recurring = false, o
   const { members } = useMembership(householdId)
   const people = usePeople(householdId)
   const save = useSaveEvent(householdId, target)
+  const readOnly = useReadOnly(householdId)
   const [f, setF] = useState<EventForm>(initial)
   const [endTouched, setEndTouched] = useState(false)
   const [problems, setProblems] = useState<FormProblems>({})
@@ -170,8 +172,9 @@ export function EventEditor({ householdId, target, initial, recurring = false, o
       {losesDays && exceptions.isError && <p role="alert" className="text-sm font-medium text-red-700">{calendarErrorMessage(exceptions.error)}</p>}
 
       {error && <p role="alert" className="text-sm font-medium text-red-700">{error}</p>}
+      {readOnly && <p role="status" className="text-sm text-slate-700">Sin conexión: para guardar necesitas conexión.</p>}
       <div className="flex gap-2">
-        <Button type="submit" disabled={save.isPending || (losesDays && exceptions.isPending)} className="flex-1">{saveLabel}</Button>
+        <Button type="submit" disabled={readOnly || save.isPending || (losesDays && exceptions.isPending)} className="flex-1">{saveLabel}</Button>
         <Button variant="secondary" onClick={onCancel} disabled={save.isPending}>Cancelar</Button>
       </div>
     </form>

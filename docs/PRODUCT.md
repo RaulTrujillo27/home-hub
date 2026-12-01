@@ -131,6 +131,15 @@ Construido en E6 (#8); detalle en [`modules/expenses.md`](modules/expenses.md).
 - Widget «Hoy se come» en el panel. Sin modo sin conexión. **Sin aviso de alérgenos.**
 - Detalle y decisiones: `docs/modules/meals.md`.
 
+### 7.5 `calendar` — Calendario de la casa
+Construido en #131; detalle en [`modules/calendar.md`](modules/calendar.md).
+- Un sitio común para los planes de la casa (médico, cumpleaños, viajes, colegio, cenas): todos los eventos son de toda la casa y cualquier miembro crea, edita y borra cualquiera. Sin eventos privados.
+- Evento: título, todo el día o inicio–fin (varios días = viaje, máx. 31), repetición (cada día, semana, mes o año, con «hasta» opcional; 29–31 → último día del mes, 29-feb → 28-feb), quién va (nadie = toda la casa; quien sale de la casa queda como «Antiguo miembro»), lugar, notas, color de una paleta de 8 y recordatorio (solo se guarda; se enviará con E8). Los cumpleaños se crean a mano como eventos anuales.
+- Repetición como serie + excepciones calculada en el servidor en la zona horaria de la casa (la hora local se mantiene tras el cambio de hora); en una serie, editar o borrar «Solo este día» o «Todos los días» (también el pasado).
+- Vistas Mes (puntos de color con texto accesible) y Agenda (próximos 60 días). Widget: lo que queda de hoy y mañana con «Añadir evento». Actividad: un evento al crear, sin título.
+- Sin conexión con la app abierta: lo ya visto, en solo lectura («Datos de hace X»), con una copia en el dispositivo por usuario y casa que se borra al cerrar sesión.
+- Fuera de alcance: push (E8), ICS/Google/Apple, cumpleaños automáticos desde el perfil, «este y los siguientes», comentarios, asistencia, adjuntos y varios calendarios por casa.
+
 ---
 
 ## 8. PWA, offline, push y nativo
@@ -160,7 +169,7 @@ Necesario: HTTPS público (para que padres/amigos entren desde fuera y para push
 ## 10. Roadmap (cada línea = issue/épica futura, no implementar sin issue `ready`)
 
 Ideas de módulos y mejoras, para alimentar `/new-module`:
-- `calendar` — agenda familiar con colores por miembro, cumpleaños automáticos, export ICS.
+- `calendar` v2 — cumpleaños automáticos desde el perfil, export ICS, «este y los siguientes» (v1 construido, §7.5).
 - `board` — tablón / nevera de post-its y avisos fijados.
 - `home-manual` — "manual de la casa": garantías, facturas, revisiones (caldera, ITV), caducidades (DNI, pasaporte, seguros) con recordatorios, contactos útiles, wifi de invitados con QR.
 - `pantry` — despensa con caducidades y "qué cocino con lo que tengo".

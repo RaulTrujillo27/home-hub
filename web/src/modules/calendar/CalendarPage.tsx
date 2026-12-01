@@ -8,6 +8,7 @@ import { NewEventSheet } from './NewEventSheet'
 import { EventDetail } from './EventDetail'
 import { useHouseholdZone } from './hooks'
 import { MonthView } from './MonthView'
+import { useReadOnly } from './offline'
 
 type View = 'month' | 'agenda'
 const VIEWS: [View, string][] = [['month', 'Mes'], ['agenda', 'Agenda']]
@@ -31,6 +32,7 @@ function CalendarHousehold({ householdId }: { householdId: string }) {
   const [month, setMonth] = useState(monthOf(today))
   const [selected, setSelected] = useState(today)
   const [open, setOpen] = useState<Open | null>(null)
+  const readOnly = useReadOnly(householdId)
   // Polite announcement after saving or deleting (the sheet is gone by then).
   const [said, setSaid] = useState('')
 
@@ -54,7 +56,7 @@ function CalendarHousehold({ householdId }: { householdId: string }) {
     <main className="mx-auto flex max-w-md flex-col gap-4 px-4 py-6 pb-24">
       <div className="flex items-center justify-between gap-2">
         <h1 className="text-3xl font-bold tracking-tight">Calendario</h1>
-        <Button onClick={() => add(view === 'month' ? selected : today)}>Nuevo evento</Button>
+        <Button disabled={readOnly} onClick={() => add(view === 'month' ? selected : today)}>Nuevo evento</Button>
       </div>
       <div role="group" aria-label="Vista" className="grid grid-cols-2 gap-1 rounded-2xl bg-slate-100 p-1">
         {VIEWS.map(([id, text]) => (

@@ -7,7 +7,8 @@ import { Skeleton } from '../../ui/Skeleton'
 import { AGENDA_DAYS, calendarErrorMessage, occurrencesQuery, type Occurrence } from './api'
 import { addDays, agendaDayLabel, fullDateLabel } from './days'
 import { groupByDay, useHouseholdZone } from './hooks'
-import { OccurrenceRow } from './parts'
+import { useReadOnly } from './offline'
+import { OccurrenceRow, ReadOnlyNotice } from './parts'
 
 type Props = { householdId: string; today: string; onAdd: () => void; onOpen: (o: Occurrence) => void }
 
@@ -30,17 +31,20 @@ function AgendaPage({ householdId, today, from, first, last, onMore, onAdd, onOp
   const timeZone = useHouseholdZone(householdId)
   const to = addDays(from, AGENDA_DAYS - 1)
   const q = useQuery(occurrencesQuery(householdId, from, to))
+  const readOnly = useReadOnly(householdId)
 
   if (q.isPending) return <Skeleton label="Cargando calendario…" lines={first ? 4 : 2} />
   if (q.isError) return <ErrorState message={calendarErrorMessage(q.error, { hub: true })} onRetry={() => void q.refetch()} />
   const days = [...groupByDay(q.data.items, from, to)]
   const more = last && <Button variant="secondary" onClick={onMore}>Ver más</Button>
+  const notice = first && readOnly && <ReadOnlyNotice savedAt={q.data.fromDevice ?? q.dataUpdatedAt} />
 
   if (!days.length) {
     return (
       <>
+        {notice}
         {first ? (
-          <EmptyState icon="📅" title="No hay nada previsto" action={<Button onClick={onAdd}>Añadir evento</Button>}>
+          <EmptyState icon="📅" title="No hay nada previsto" action={<Button onClick={onAdd} disabled={readOnly}>Añadir evento</Button>}>
             Apunta citas, cumpleaños y planes de la casa.
           </EmptyState>
         ) : (
@@ -53,6 +57,7 @@ function AgendaPage({ householdId, today, from, first, last, onMore, onAdd, onOp
 
   return (
     <>
+      {notice}
       {days.map(([day, items]) => {
         const label = agendaDayLabel(day, today)
         return (
