@@ -82,6 +82,13 @@ Cuando termines A–F, dile a Claude "plantilla rellenada".
 6. Conectar la VM al tailnet para el SSH privado (`sudo tailscale up --ssh`) y, cuando funcione, cerrar el SSH público en la "Security List" de Oracle.
 7. Probar en el móvil con datos (no wifi): abrir la dirección, entrar con código, instalar la PWA.
 
+### H. Avisos push (claves VAPID)
+1. Generar el par de claves en la VM, sin mostrarlo, y añadirlo a `.env` junto con `VAPID_SUBJECT` (`mailto:` + el email real del administrador; Apple rechaza los inventados):
+   `sudo docker compose -f /opt/hub/compose.yaml run --rm --no-deps hub /app/hub vapid-keys | sudo tee -a /opt/hub/.env >/dev/null`
+2. Copiar las dos claves al gestor de contraseñas (`sudo grep ^VAPID_ /opt/hub/.env`, en una terminal privada). Las tres variables van juntas: con una parcial el hub no arranca.
+3. `sudo systemctl restart hub` y comprobar en «Mi perfil → Avisos» que se puede activar. `smoke-test.sh` falla si la clave privada aparece en los logs.
+4. **Rotar las claves** invalida todas las suscripciones: los envíos devuelven error, el servidor las borra y cada persona tiene que volver a pulsar «Activar en este dispositivo». Solo rotar si la clave privada se ha filtrado.
+
 ## Operación diaria
 
 Todos los comandos, en la VM y desde `/opt/hub` (`cd /opt/hub`):
