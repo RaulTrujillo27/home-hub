@@ -282,3 +282,140 @@ func Run(t *testing.T, factory func(testing.TB) *tests.TestApp, scenarios []test
 		s.Test(t)
 	}
 }
+
+// OwnerCase describes a per-person collection without `household` (a
+// reasoned exception to rule 2, e.g. push subscriptions): a required `user`
+// relation and rules that only let that user read it.
+type OwnerCase struct {
+	Collection string
+	// Fields returns the fields (besides "user") of a valid record owned by
+	// user. Values that must be unique should depend on user.
+	Fields func(user string) map[string]any
+	// Setup runs once on the seed app.
+	Setup func(app core.App) error
+	// Register (optional) runs on every scenario app.
+	Register func(app core.App) error
+	// ReadOnly: create/update/delete rules are null (only routes or the
+	// backend write), so every client write, the owner's included, gets 403.
+	ReadOnly bool
+	// BackendOnly: every rule is null: nobody, the owner included, can list
+	// or view it through the records API.
+	BackendOnly bool
+}
+
+// AssertOwnerOnly runs the owner matrix: another person (Bob), someone who
+// shares a household with the owner (Carol, member of A like Alice), a
+// platform admin and a guest cannot list, view, create, update or delete the
+// owner's records nor give their own to the owner; the owner reads her own
+// (unless BackendOnly). Alice owns RecordA and Bob owns RecordB.
+func AssertOwnerOnly(t *testing.T, c OwnerCase) {
+	t.Helper()
+	with := func(user string) map[string]any {
+		data := map[string]any{"user": user}
+		for k, v := range c.Fields(user) {
+			data[k] = v
+		}
+		return data
+	}
+	w := NewWorld(t, func(app core.App) error {
+		if c.Setup != nil {
+			if err := c.Setup(app); err != nil {
+				return err
+			}
+		}
+		Save(t, app, c.Collection, RecordA, with(Alice))
+		Save(t, app, c.Collection, RecordB, with(Bob))
+		return nil
+	})
+	w.Register = c.Register
+	base := "/api/collections/" + c.Collection + "/records"
+	readOnly := c.ReadOnly || c.BackendOnly
+	denyCreate, denyWrite := 400, 404
+	if readOnly {
+		denyCreate, denyWrite = 403, 403
+	}
+	denyList, denyView := 200, 404
+	if c.BackendOnly {
+		denyList, denyView = 403, 403
+	}
+	ownerIs := func(id, user string) func(testing.TB, *tests.TestApp, *http.Response) {
+		return func(t testing.TB, app *tests.TestApp, _ *http.Response) {
+			r, err := app.FindRecordById(c.Collection, id)
+			if err != nil {
+				t.Fatalf("record %s: %v", id, err)
+			}
+			if got := r.GetString("user"); got != user {
+				t.Fatalf("record %s now belongs to %q, want %q", id, got, user)
+			}
+		}
+	}
+	count := func(want int) func(testing.TB, *tests.TestApp, *http.Response) {
+		return func(t testing.TB, app *tests.TestApp, _ *http.Response) {
+			n, err := app.CountRecords(c.Collection)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if int(n) != want {
+				t.Fatalf("records = %d, want %d", n, want)
+			}
+		}
+	}
+	idA, idB := `"id":"`+RecordA+`"`, `"id":"`+RecordB+`"`
+	listHidesA := func(name, user string) tests.ApiScenario {
+		s := tests.ApiScenario{Name: name, Method: http.MethodGet, URL: base, Headers: w.Auth(user), ExpectedStatus: denyList, NotExpectedContent: []string{idA}}
+		if user == "" {
+			s.Headers = nil
+		}
+		if c.BackendOnly {
+			s.ExpectedContent = []string{`"data":{}`}
+		} else {
+			s.ExpectedContent = []string{`"items":`}
+		}
+		return s
+	}
+	viewA := func(name, user string) tests.ApiScenario {
+		s := tests.ApiScenario{Name: name, Method: http.MethodGet, URL: base + "/" + RecordA, Headers: w.Auth(user), ExpectedStatus: denyView, ExpectedContent: []string{`"data":{}`}, NotExpectedContent: []string{idA}}
+		if user == "" {
+			s.Headers = nil
+		}
+		return s
+	}
+	scenarios := []tests.ApiScenario{
+		listHidesA("other person: list hides A", Bob),
+		viewA("other person: view A", Bob),
+		{Name: "other person: create for A's owner", Method: http.MethodPost, URL: base, Body: Body(t, with(Alice)), Headers: w.Auth(Bob), ExpectedStatus: denyCreate, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: count(2)},
+		{Name: "other person: update A", Method: http.MethodPatch, URL: base + "/" + RecordA, Body: Body(t, map[string]any{"user": Bob}), Headers: w.Auth(Bob), ExpectedStatus: denyWrite, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: ownerIs(RecordA, Alice)},
+		{Name: "other person: delete A", Method: http.MethodDelete, URL: base + "/" + RecordA, Headers: w.Auth(Bob), ExpectedStatus: denyWrite, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: count(2)},
+		{Name: "other person: give B to A's owner", Method: http.MethodPatch, URL: base + "/" + RecordB, Body: Body(t, map[string]any{"user": Alice}), Headers: w.Auth(Bob), ExpectedStatus: denyWrite, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: ownerIs(RecordB, Bob)},
+		listHidesA("same household: list hides A", Carol),
+		viewA("same household: view A", Carol),
+		{Name: "same household: update A", Method: http.MethodPatch, URL: base + "/" + RecordA, Body: Body(t, map[string]any{"user": Carol}), Headers: w.Auth(Carol), ExpectedStatus: denyWrite, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: ownerIs(RecordA, Alice)},
+		{Name: "same household: delete A", Method: http.MethodDelete, URL: base + "/" + RecordA, Headers: w.Auth(Carol), ExpectedStatus: denyWrite, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: count(2)},
+		listHidesA("admin: list hides A", Admin),
+		viewA("admin: view A", Admin),
+		listHidesA("anonymous: list hides A", ""),
+		viewA("anonymous: view A", ""),
+	}
+	if c.BackendOnly {
+		scenarios = append(scenarios,
+			tests.ApiScenario{Name: "owner: list (backend only)", Method: http.MethodGet, URL: base, Headers: w.Auth(Alice), ExpectedStatus: 403, ExpectedContent: []string{`"data":{}`}, NotExpectedContent: []string{idA}},
+			tests.ApiScenario{Name: "owner: view A (backend only)", Method: http.MethodGet, URL: base + "/" + RecordA, Headers: w.Auth(Alice), ExpectedStatus: 403, ExpectedContent: []string{`"data":{}`}, NotExpectedContent: []string{idA}},
+		)
+	} else {
+		scenarios = append(scenarios,
+			tests.ApiScenario{Name: "owner: list shows only A", Method: http.MethodGet, URL: base, Headers: w.Auth(Alice), ExpectedStatus: 200, ExpectedContent: []string{idA}, NotExpectedContent: []string{idB}},
+			tests.ApiScenario{Name: "owner: view A", Method: http.MethodGet, URL: base + "/" + RecordA, Headers: w.Auth(Alice), ExpectedStatus: 200, ExpectedContent: []string{idA}},
+		)
+	}
+	if readOnly {
+		scenarios = append(scenarios,
+			tests.ApiScenario{Name: "owner: create (read-only)", Method: http.MethodPost, URL: base, Body: Body(t, with(Alice)), Headers: w.Auth(Alice), ExpectedStatus: 403, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: count(2)},
+			tests.ApiScenario{Name: "owner: update A (read-only)", Method: http.MethodPatch, URL: base + "/" + RecordA, Body: Body(t, map[string]any{"user": Bob}), Headers: w.Auth(Alice), ExpectedStatus: 403, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: ownerIs(RecordA, Alice)},
+			tests.ApiScenario{Name: "owner: delete A (read-only)", Method: http.MethodDelete, URL: base + "/" + RecordA, Headers: w.Auth(Alice), ExpectedStatus: 403, ExpectedContent: []string{`"data":{}`}, AfterTestFunc: count(2)},
+		)
+	}
+	for _, s := range scenarios {
+		s.TestAppFactory = w.App
+		s.Test(t)
+	}
+}

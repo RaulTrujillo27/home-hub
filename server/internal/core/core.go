@@ -2,7 +2,11 @@
 // Importing it registers the core migrations; Register binds its hooks.
 package core
 
-import "github.com/pocketbase/pocketbase/core"
+import (
+	"github.com/pocketbase/pocketbase/core"
+
+	"github.com/raultrujillo27/home-hub/server/internal/core/notify"
+)
 
 // Register binds the core hooks. Call it once from cmd/hub/main.go.
 func Register(app core.App) error {
@@ -21,5 +25,7 @@ func Register(app core.App) error {
 	registerAdminRoutes(app)
 	registerPrivateAdminGuard(app)
 	registerInstallerGuard(app)
+	// Push notifications (E8): routes, outbox worker and cron.
+	notify.Register(app)
 	return nil
 }
