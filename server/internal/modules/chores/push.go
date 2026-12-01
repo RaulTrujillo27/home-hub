@@ -1,6 +1,7 @@
 package chores
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -53,12 +54,15 @@ func SendToday(app core.App, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	// One failing household must not starve the others: keep going and
+	// report every failure at the end.
+	var errs []error
 	for _, h := range households {
 		if err := sendHouseholdToday(app, h, now.UTC()); err != nil {
-			return fmt.Errorf("chores: summary of %s: %w", h, err)
+			errs = append(errs, fmt.Errorf("chores: summary of %s: %w", h, err))
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 func sendHouseholdToday(app core.App, household string, now time.Time) error {

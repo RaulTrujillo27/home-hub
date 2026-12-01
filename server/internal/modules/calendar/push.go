@@ -1,6 +1,7 @@
 package calendar
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -101,12 +102,15 @@ func SendReminders(app core.App, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	// One failing household must not starve the others: keep going and
+	// report every failure at the end.
+	var errs []error
 	for _, h := range households {
 		if err := sendHouseholdReminders(app, h, now.UTC()); err != nil {
-			return fmt.Errorf("calendar: reminders of %s: %w", h, err)
+			errs = append(errs, fmt.Errorf("calendar: reminders of %s: %w", h, err))
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 func sendHouseholdReminders(app core.App, household string, now time.Time) error {
