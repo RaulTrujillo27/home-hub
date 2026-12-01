@@ -9,7 +9,8 @@ import { CALENDAR_ID, calendarErrorMessage, occurrencesQuery } from './api'
 import { addDays, localTime, todayIn } from './days'
 import { upcoming, useHouseholdZone } from './hooks'
 import { NewEventSheet } from './NewEventSheet'
-import { ColorDot } from './parts'
+import { useReadOnly } from './offline'
+import { ColorDot, ReadOnlyNotice } from './parts'
 
 const linkCls =
   'flex min-h-11 items-center rounded-xl px-3 font-semibold text-brand-700 outline-none focus-visible:ring-2 focus-visible:ring-brand-600'
@@ -19,6 +20,7 @@ export function CalendarWidget({ householdId }: WidgetProps) {
   const timeZone = useHouseholdZone(householdId)
   const today = todayIn(timeZone)
   const q = useQuery(occurrencesQuery(householdId, today, addDays(today, 1)))
+  const readOnly = useReadOnly(householdId)
   const [adding, setAdding] = useState(false)
   const [said, setSaid] = useState('')
   const link = { to: '/h/$householdId/$moduleId', params: { householdId, moduleId: CALENDAR_ID } } as const
@@ -29,6 +31,7 @@ export function CalendarWidget({ householdId }: WidgetProps) {
 
   return (
     <div className="flex flex-col gap-2">
+      {readOnly && <ReadOnlyNotice savedAt={q.data.fromDevice ?? q.dataUpdatedAt} />}
       {items.length === 0 ? (
         <p className="text-slate-600">Nada hoy ni mañana.</p>
       ) : (
@@ -45,7 +48,7 @@ export function CalendarWidget({ householdId }: WidgetProps) {
         </ul>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="secondary" onClick={() => {
+        <Button variant="secondary" disabled={readOnly} onClick={() => {
           setSaid('')
           setAdding(true)
         }}>
