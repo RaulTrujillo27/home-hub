@@ -199,7 +199,7 @@ Implementado en `server/internal/modules/shopping/sync.go` (#76); detalle del m�
 
 ## 8. Notificaciones push
 
-1. **Web Push (E8):** claves VAPID en `.env`, `push_subscriptions` por usuario y dispositivo, preferencias por módulo. Envío desde Go; las suscripciones caducadas (410) se borran. En iOS funciona solo con la PWA instalada (iOS ≥ 16.4).
+1. **Web Push (E8, hecho):** claves VAPID en `.env` (sin ellas, los avisos están desactivados), `push_subscriptions` por usuario y dispositivo, preferencias por tipo de aviso. El núcleo `internal/core/notify` agrupa, deduplica por clave, caduca y envía desde Go (`webpush-go`); las suscripciones caducadas (404/410) se borran. Los módulos solo llaman a `notify` y registran sus tipos: `calendar.event_created`, `calendar.reminder` (cron cada minuto, margen de 15 min), `chores.today` (09:00 locales, recuperable hasta las 12:00) y `shopping.items_added` (agrupado, como mucho uno cada 30 min, apagado por defecto). La web usa un service worker propio (`injectManifest`) que siempre muestra el aviso y solo abre rutas propias. En la pantalla de bloqueo nunca aparecen lugar, notas ni productos. En iOS funciona solo con la PWA instalada (iOS ≥ 16.4). Límites: sin horas de silencio; tablón, menú y gastos no avisan.
 2. **Nativo (E9):** `@capacitor/push-notifications` → FCM (gratis; requiere proyecto Firebase) para Android; APNs solo si hay cuenta de Apple. El backend tiene una interfaz `Notifier` con dos implementaciones (webpush, fcm), así los módulos no saben por dónde sale.
 
 ## 9. App móvil: estrategia en 3 escalones

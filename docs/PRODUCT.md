@@ -145,7 +145,7 @@ Construido en #131; detalle en [`modules/calendar.md`](modules/calendar.md).
 ## 8. PWA, offline, push y nativo
 
 - **PWA** desde el primer módulo: manifest, service worker (precache del shell), guía de instalación para iOS ("Compartir → Añadir a pantalla de inicio").
-- **Push**: Web Push con VAPID (gratis), enviado desde Go (`github.com/SherClockHolmes/webpush-go` o equivalente, a justificar). En iOS solo funciona con la PWA instalada (iOS ≥ 16.4). Preferencias por usuario y por módulo.
+- **Push** (hecho, E8): Web Push con VAPID enviado desde Go (`webpush-go`). Avisos de evento nuevo, recordatorios del calendario, tareas de hoy y compra agrupada (este último apagado por defecto). Cada persona los activa por dispositivo en «Mi perfil → Avisos» y elige qué tipos quiere. En iOS solo funciona con la PWA instalada (iOS ≥ 16.4). Sin horas de silencio por ahora.
 - **Nativo (Capacitor)**: fase posterior. Costes a decidir por el propietario:
   - Android: APK instalable directamente **gratis**; Google Play: pago único (~25 $, verificar).
   - iOS: App Store y TestFlight requieren Apple Developer Program (~99 $/año, verificar). Sin él, en iPhone se usa la PWA.
