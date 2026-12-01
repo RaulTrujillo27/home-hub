@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { ClientResponseError, type RecordModel } from 'pocketbase'
 import { pb } from '../../lib/pb'
 import { queryClient } from '../../lib/queryClient'
+import { forgetPushDevice } from '../push/device'
 
 /** Cache Storage entries that hold only the app shell (no user data). */
 const SHELL_CACHE_PREFIX = 'workbox-precache'
@@ -93,11 +94,14 @@ function clearSessionStorage() {
 }
 
 /**
- * Central logout: drops the token and every trace of user data on this device
- * (query cache, app keys in localStorage, IndexedDB/Dexie, service-worker data caches). Tolerates any of
- * those stores being absent or failing.
+ * Central logout: first, while the session is still there, the server forgets
+ * this device's push subscription (bounded wait) and the browser drops it;
+ * then the token and every trace of user data on this device go (query
+ * cache, app keys in localStorage, IndexedDB/Dexie, service-worker data
+ * caches). Tolerates any of those steps being absent or failing.
  */
 export async function logout(): Promise<void> {
+  await forgetPushDevice()
   pb.authStore.clear()
   queryClient.clear()
   clearSessionStorage()

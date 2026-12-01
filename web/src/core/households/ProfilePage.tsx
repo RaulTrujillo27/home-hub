@@ -7,6 +7,7 @@ import { ErrorState } from '../../ui/ErrorState'
 import { Skeleton } from '../../ui/Skeleton'
 import { expectedMessage, isUnexpected } from '../auth/errors'
 import { useSession } from '../auth/session'
+import { NoticesSection } from '../push/NoticesSection'
 import { keys, membersQuery, profileErrorMessage, updateGlobalProfile, updateMemberProfile, type GlobalProfile, type Membership } from './api'
 
 const route = getRouteApi('/authed/h/$householdId/profile')
@@ -25,7 +26,7 @@ const PALETTE = Object.entries({
   Rosa: '#DB2777',
 }).map(([label, value]) => ({ label, value }))
 
-/** /h/$householdId/profile: global profile (all households) and this household's profile. */
+/** /h/$householdId/profile: global profile (all households), this household's profile and notices (all households). */
 export function ProfilePage() {
   const { householdId } = route.useParams()
   const user = useSession()!
@@ -43,6 +44,7 @@ export function ProfilePage() {
       {members.isPending && <Skeleton label="Cargando tu perfil en esta casa…" />}
       {members.isError && <ErrorState message={expectedMessage(members.error)} onRetry={() => void members.refetch()} />}
       {mine && <MemberProfileForm membership={mine} />}
+      <NoticesSection />
     </main>
   )
 }

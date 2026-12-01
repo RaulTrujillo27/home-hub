@@ -139,7 +139,7 @@ Solo lectura, **sin cola de cambios** (`offline.ts`):
 - **Solo lectura:** sin red (o si la última petición de la casa no llegó al servidor) se ve «Sin conexión · solo lectura» con «Datos de hace X» («un momento», minutos, horas o días) y «Nuevo evento», «Añadir evento», «Editar», «Borrar» y «Guardar» quedan desactivados con su explicación. Al volver la red se pide de nuevo al servidor y se quita el aviso.
 - **Borrado:** al cerrar sesión el núcleo borra todo IndexedDB; además, el módulo borra las bases del usuario anterior al cambiar la sesión (donde `indexedDB.databases()` no existe). Un 403 borra la base de esa casa; un 404 de un detalle borra su copia.
 - **Limitación aceptada:** la limpieza por cambio de usuario se registra al cargar el módulo; si el usuario cambia antes de abrir el calendario y el navegador no tiene `indexedDB.databases()`, las bases del usuario anterior quedan hasta el siguiente cierre de sesión (su nombre incluye el usuario, así que nadie más las lee). Una respuesta que llega tras cerrar o cambiar la sesión no se guarda.
-- El service worker **no** cachea `/api` (`runtimeCaching` vacío en `web/pwa.config.ts`): la copia solo existe en la base del módulo.
+- El service worker **no** cachea `/api` (sin caché en tiempo de ejecución en `web/src/sw.ts`): la copia solo existe en la base del módulo.
 - **Límite:** abrir la app **en frío** sin red muestra el «Sin conexión» del núcleo hasta #84; con la app abierta, perder la red mantiene el calendario visible.
 
 ## Push

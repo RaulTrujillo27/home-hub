@@ -5,7 +5,7 @@
 // The rest of the configuration comes from the environment set by Playwright.
 // Never prints secrets.
 import { spawn, spawnSync } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { createECDH, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -68,7 +68,17 @@ function hub() {
   const su = spawnSync(bin, ['superuser', 'upsert', 'superuser@example.test', password, `--dir=${data}`], { stdio: 'ignore' })
   if (su.status !== 0) fail('no se pudo preparar la base de datos de e2e')
 
-  serve(bin, ['serve', `--http=${addr}`, `--dir=${data}`])
+  // Throwaway VAPID keys (push on, E8) that live only in this process and the server's env.
+  const ecdh = createECDH('prime256v1')
+  ecdh.generateKeys()
+  const env = {
+    ...process.env,
+    VAPID_PUBLIC_KEY: ecdh.getPublicKey().toString('base64url'),
+    // 32 bytes: getPrivateKey() drops leading zero bytes.
+    VAPID_PRIVATE_KEY: Buffer.from(ecdh.getPrivateKey('hex').padStart(64, '0'), 'hex').toString('base64url'),
+    VAPID_SUBJECT: 'mailto:e2e@example.test',
+  }
+  serve(bin, ['serve', `--http=${addr}`, `--dir=${data}`], { env })
 }
 
 const commands = { mail, hub }

@@ -150,7 +150,7 @@ Es el módulo de referencia para cualquier módulo que tenga que funcionar sin r
 - **Persistencia:** la cola sobrevive a recargar o cerrar la app mientras no se cierre sesión (e2e: con el envío bloqueado, recargar mantiene el producto y «1 cambio sin enviar»; al volver la red se envía una sola vez).
 - **Vaciar marcados:** con conexión y sin cambios en cola usa la ruta del servidor (deja la actividad); si no, encola el borrado de los marcados de esa lista.
 - **Listas y orden de categorías:** solo con conexión (API de registros y `PUT …/category-order`).
-- **Service worker:** solo guarda el shell de la app, nunca respuestas de `/api` (test de `runtimeCaching` vacío). Los datos sin conexión viven solo en Dexie.
+- **Service worker:** solo guarda el shell de la app, nunca respuestas de `/api` (sin caché en tiempo de ejecución en `web/src/sw.ts`; lo prueba `pwa-config.test.ts`). Los datos sin conexión viven solo en Dexie.
 - **Límite actual:** la app tiene que abrirse con conexión. Una vez abierta se puede seguir usando sin red (la lista, el panel y la navegación entre ambos). Si se recarga o se abre **en frío sin red**, el shell del núcleo no puede cargar la casa (la pide al servidor) y muestra «Sin conexión» con «Reintentar» en lugar de la lista; los cambios pendientes siguen guardados y se envían al volver la red. Abrir la lista en frío sin red requiere que el núcleo guarde la casa en el dispositivo (pendiente de issue propia).
 
 ## Tiempo real
