@@ -5,6 +5,7 @@ package modules
 import (
 	"fmt"
 	"regexp"
+	"slices"
 
 	"github.com/pocketbase/pocketbase/core"
 
@@ -21,10 +22,30 @@ type Module interface {
 	Register(app core.App) error
 }
 
+// OptionalDependent is implemented by modules with optional dependencies
+// (#161): modules whose public Service they may use only in the households
+// where those modules are enabled (hubcore.ModuleEnabled). Unlike
+// Dependencies, enabling the module does not enable them and they can be
+// disabled while it is enabled; the called Service answers 403 then.
+type OptionalDependent interface {
+	OptionalDependencies() []string
+}
+
+// OptionalDependencies returns the optional dependencies of m (nil if it
+// declares none).
+func OptionalDependencies(m Module) []string {
+	if o, ok := m.(OptionalDependent); ok {
+		return o.OptionalDependencies()
+	}
+	return nil
+}
+
 var idPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{1,31}$`)
 
-// Validate checks ids, duplicates, missing dependencies and cycles, and
-// returns the modules in dependency order (dependencies first).
+// Validate checks ids, duplicates, missing dependencies and cycles (required
+// and optional ones alike; a module may not declare the same one as both),
+// and returns the modules in dependency order (dependencies first, optional
+// ones included).
 func Validate(mods []Module) ([]Module, error) {
 	byID := make(map[string]Module, len(mods))
 	for _, m := range mods {
@@ -36,6 +57,13 @@ func Validate(mods []Module) ([]Module, error) {
 			return nil, fmt.Errorf("modules: duplicate id %q", id)
 		}
 		byID[id] = m
+	}
+	for _, m := range mods {
+		for _, dep := range OptionalDependencies(m) {
+			if slices.Contains(m.Dependencies(), dep) {
+				return nil, fmt.Errorf("modules: %q declares %q as both required and optional dependency", m.ID(), dep)
+			}
+		}
 	}
 
 	const (
@@ -55,7 +83,8 @@ func Validate(mods []Module) ([]Module, error) {
 			return fmt.Errorf("modules: dependency cycle %v", append(path, id))
 		}
 		state[id] = visiting
-		for _, dep := range byID[id].Dependencies() {
+		m := byID[id]
+		for _, dep := range append(slices.Clone(m.Dependencies()), OptionalDependencies(m)...) {
 			if _, ok := byID[dep]; !ok {
 				return fmt.Errorf("modules: %q depends on unregistered module %q", id, dep)
 			}

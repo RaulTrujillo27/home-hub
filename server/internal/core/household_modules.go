@@ -91,6 +91,22 @@ func AuthorizeModule(app core.App, auth *core.Record, householdID, moduleID stri
 	return err
 }
 
+// ModuleEnabled tells whether moduleID is registered in this binary and
+// enabled in householdID (false for unknown households or modules). It does
+// not authorize anyone: modules use it to decide what to offer, e.g. for
+// their optional dependencies (#161); the Service they then call checks the
+// actor again.
+func ModuleEnabled(app core.App, householdID, moduleID string) (bool, error) {
+	if householdID == "" || !slices.ContainsFunc(moduleCatalog(app), func(m ModuleInfo) bool { return m.ID() == moduleID }) {
+		return false, nil
+	}
+	n, err := app.CountRecords("household_modules", dbx.HashExp{"household": householdID, "module_id": moduleID, "enabled": true})
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
 // ListHouseholdModules returns every registered module with its state in the
 // household (dependency order). The caller authorizes.
 func ListHouseholdModules(app core.App, householdID string) ([]HouseholdModule, error) {

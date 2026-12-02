@@ -283,15 +283,28 @@ func dayOfInput(t time.Time, loc *time.Location) Day {
 	return DayIn(t, loc)
 }
 
-// createTaskRequest sets the authorship from the session, ignores the turn
-// and done sent by the client, resolves the first vez (today by default; a
-// "YYYY-MM-DD" is a household-local day; never in the past nor more than a
-// year ahead; moved to the first matching day of a calendar repetition; an
-// undated task has none, whatever the client sends) and saves the task with
-// its "task_created" event, without title (D10), in the same transaction.
+// createTaskRequest creates a task from the records API through the shared
+// create path (prepareNewTask, insertTask), with the session user as author.
 func createTaskRequest(e *core.RecordRequestEvent) error {
 	r := e.Record
 	actor := authUserID(e.Auth)
+	if err := prepareNewTask(e.App, r, actor); err != nil {
+		return err
+	}
+	return e.App.RunInTransaction(func(tx core.App) error {
+		e.App = tx
+		return insertTask(tx, r, actor, e.Next)
+	})
+}
+
+// prepareNewTask is the first half of the create path shared by the records
+// API and the Service (#159): it sets the authorship to actor, ignores the
+// turn and done sent by the client, checks that specific people or turns say
+// who, and resolves the first vez (today by default; a "YYYY-MM-DD" is a
+// household-local day; never in the past nor more than a year ahead; moved to
+// the first matching day of a calendar repetition; an undated task has none,
+// whatever the client sends).
+func prepareNewTask(app core.App, r *core.Record, actor string) error {
 	r.Set("created_by", actor)
 	r.Set("updated_by", actor)
 	r.Set("turn", "")
@@ -302,27 +315,38 @@ func createTaskRequest(e *core.RecordRequestEvent) error {
 	}
 	if r.GetString("repeat") == RepeatOnce {
 		r.Set("due_on", "")
-	} else if err := setFirstVez(e.App, r); err != nil {
+		return nil
+	}
+	return setFirstVez(app, r)
+}
+
+// insertTask is the second half of the create path; tx must be a
+// transaction. Within the MaxTasks cap, it saves the task with save (which
+// runs validateTask) and records its "task_created" event, without title
+// (D10).
+func insertTask(tx core.App, r *core.Record, actor string, save func() error) error {
+	// Inside the transaction: writes are serialized, so the cap holds.
+	if err := checkTaskCap(tx, r.GetString("household"), 1); err != nil {
 		return err
 	}
+	if err := save(); err != nil {
+		return err
+	}
+	return activity.Record(tx, r.GetString("household"), actor, ID, "task_created",
+		activity.Ref{Collection: colTasks, ID: r.Id}, "Ha añadido una tarea")
+}
 
-	return e.App.RunInTransaction(func(tx core.App) error {
-		e.App = tx
-		// Inside the transaction: writes are serialized, so the cap holds.
-		// Done undated tasks do not count (D5).
-		n, err := tx.CountRecords(colTasks, dbx.HashExp{"household": r.GetString("household"), "done": false})
-		if err != nil {
-			return err
-		}
-		if n >= MaxTasks {
-			return apis.NewBadRequestError(fmt.Sprintf("Esta casa ya tiene el máximo de %d tareas.", MaxTasks), nil)
-		}
-		if err := e.Next(); err != nil {
-			return err
-		}
-		return activity.Record(tx, r.GetString("household"), actor, ID, "task_created",
-			activity.Ref{Collection: colTasks, ID: r.Id}, "Ha añadido una tarea")
-	})
+// checkTaskCap fails if adding n tasks would exceed MaxTasks. Done undated
+// tasks do not count (D5).
+func checkTaskCap(app core.App, household string, n int) error {
+	count, err := app.CountRecords(colTasks, dbx.HashExp{"household": household, "done": false})
+	if err != nil {
+		return err
+	}
+	if int(count)+n > MaxTasks {
+		return apis.NewBadRequestError(fmt.Sprintf("Esta casa ya tiene el máximo de %d tareas.", MaxTasks), nil)
+	}
+	return nil
 }
 
 // setFirstVez sets the first vez of a new repeating task from the due_on

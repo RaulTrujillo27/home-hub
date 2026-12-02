@@ -8,7 +8,8 @@
 // ("solo este"); the server expands series in the household's timezone
 // (recurrence.go) and the web never computes repetitions. Events are written
 // through PocketBase's records API, guarded by the rules in migrations.go and
-// the hooks in hooks.go; exceptions only by the module routes.
+// the hooks in hooks.go, or created by other modules through the public
+// Service (create.go); exceptions only by the module routes.
 package calendar
 
 import (

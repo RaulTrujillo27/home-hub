@@ -86,12 +86,19 @@ Listas: `POST/PATCH/DELETE /api/collections/shopping_lists/records[/<id>]` con `
 
 ```go
 shopping.NewService().AddItems(app, shopping.AddItemsInput{
-    HouseholdID: h, ListID: "" /* "" = Súper */, ActorID: userID, SourceRef: recipeID,
+    HouseholdID: h, ListID: "" /* "" = Súper */, ActorID: userID,
+    Source: shopping.SourceRecipe /* o "" (por defecto) o shopping.SourceManual */, SourceRef: recipeID,
     Items: []shopping.NewItem{{Name: "Tomate", Quantity: 4, Unit: "ud"}},
 }) // → ids, error
 ```
 
-Crea los productos con `source = "recipe"` en una transacción, valida que el actor sea miembro con el módulo activo (403) y que la lista sea de la casa (400), y registra `items_added`. Es lo único que `meals` (E7) puede usar, declarando `shopping` como dependencia.
+Crea los productos en una transacción, valida que el actor sea miembro con el módulo activo (403) y que la lista sea de la casa (400). El **origen** lo indica quien llama (#160):
+
+- `Source: ""` o `shopping.SourceRecipe` → `source = "recipe"` con `SourceRef` y evento `items_added` («… desde una receta»). Es lo que usa `meals` (E7), sin cambios.
+- `shopping.SourceManual` → el producto queda **igual que añadido a mano** por el actor (`source = "manual"`, `source_ref` vacío, `added_by` = actor) y, como un alta a mano, **sin evento de actividad**. Lo usa el asistente (D7 de #157). Con `SourceRef` → 400.
+- Cualquier otro origen → 400 «El origen de los productos no es válido.».
+
+El aviso push de productos añadidos sale en los dos casos (hook de creación). Lo pueden usar los módulos que declaren `shopping` como dependencia (obligatoria u opcional).
 
 Dos lecturas más (D5 de #9, para elegir lista y marcar «Ya en la lista» en `meals`), con la **misma autorización** que `AddItems` (403 si el actor no es miembro o el módulo está desactivado):
 
@@ -114,7 +121,7 @@ En la misma transacción que el cambio, `module_id = "shopping"`:
 | `list_created` | crear una lista | "Ha creado la lista «Farmacia»" |
 | `list_deleted` | borrar una lista (y sus productos) | "Ha borrado la lista «Farmacia»" |
 | `checked_cleared` | vaciar marcados (si había alguno) | "Ha vaciado los marcados de «Súper» (12 productos)" |
-| `items_added` | `shopping.Service.AddItems` | "Ha añadido 8 productos a «Súper» desde una receta" |
+| `items_added` | `shopping.Service.AddItems` con origen receta | "Ha añadido 8 productos a «Súper» desde una receta" |
 
 Añadir, editar, marcar o borrar productos sueltos no deja evento. Los resúmenes solo llevan el nombre de la lista y números.
 

@@ -97,7 +97,33 @@ Errores: 400 «El periodo no es válido.» (formato, o `from` a más de 5 años 
 
 Crear, editar «Todos los días», borrar «Todos los días» y leer el detalle (con las notas) van por la API de registros (`/api/collections/calendar_events/records` y `/api/collections/calendar_exceptions/records`), con los hooks de arriba.
 
-**Para E8 (recordatorios):** `calendar.Upcoming(app, householdID, from, to)` devuelve las apariciones con su `reminder` y destinatarios (las personas del evento que sigan siendo miembros o, si no hay ninguna, toda la casa). Sin interfaz para otros módulos en v1.
+**Para E8 (recordatorios):** `calendar.Upcoming(app, householdID, from, to)` devuelve las apariciones con su `reminder` y destinatarios (las personas del evento que sigan siendo miembros o, si no hay ninguna, toda la casa).
+
+### `calendar.Service` (para otros módulos, #158)
+
+Lo pueden usar los módulos que declaren `calendar` como dependencia (obligatoria u opcional). Crear desde la web y desde el servicio comparten el mismo camino (`insertEvent` en `hooks.go`; la validación es el hook `validateEvent`).
+
+```go
+svc := calendar.NewService()
+ids, err := svc.CreateEvents(app, calendar.CreateEventsInput{
+    HouseholdID: h, ActorID: userID,
+    Events: []calendar.NewEvent{{
+        Title: "Dentista", StartDay: "2026-12-08", StartTime: "17:00", EndTime: "18:00", // hora local de la casa
+        Members: []string{userID}, Repeat: calendar.RepeatNone, Notes: "",
+    }, {
+        Title: "Excursión", AllDay: true, StartDay: "2026-12-12", EndDay: "2026-12-13",
+    }},
+}) // → ids en orden, error
+err = svc.ValidateEvents(app, in) // mismas comprobaciones, no guarda nada
+```
+
+- `NewEvent`: `Title`; `AllDay`; `StartDay` (`YYYY-MM-DD`, obligatorio); `StartTime` (`HH:MM`, obligatorio salvo todo el día, que no lleva hora); `EndDay` (`""` = el de inicio) y `EndTime` (`""` = sin fin; `EndDay` sin `EndTime` en uno con hora → 400); `Members` (ids de miembros; vacío = toda la casa); `Repeat` (`""` = `none`) y `RepeatUntil` (`YYYY-MM-DD`, solo si se repite); `Notes`. Color y recordatorio: los de por defecto (azul, sin aviso).
+- Las horas se leen en la **zona de la casa** ese día (cambios de hora como en la web: una hora inexistente avanza el salto) y se guardan en UTC; los de todo el día, a las 12:00 locales.
+- El evento es **igual que uno creado a mano**: mismas validaciones y normalización, `created_by`/`updated_by` = actor, tope de 2000 eventos, actividad `event_created` y aviso push `calendar.event_created` (a las personas implicadas o a la casa, nunca al actor).
+- Todo o nada, en una transacción; se le puede pasar la app de una transacción del llamante. Como mucho `calendar.MaxCreateEvents` (50) por llamada.
+- Errores `*router.ApiError` en español: 403 si el actor no existe, no es miembro (también admin de plataforma sin membership o casa inexistente) o el módulo está desactivado; 400 con «Evento N: …» si un evento no es válido (fecha u hora con formato incorrecto, personas que no son miembros de la casa, etc.), «No hay eventos que crear.», tope de la casa o de la llamada.
+
+Pruebas en `server/internal/modules/calendar/create_service_test.go` (igual que a mano, horas locales con cambio de hora, validación, aislamiento entre casas, todo o nada, tope y push).
 
 ## Actividad
 

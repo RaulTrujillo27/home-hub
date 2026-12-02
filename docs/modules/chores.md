@@ -156,6 +156,32 @@ Lectura de tareas e historial con la API de registros (`/api/collections/chores_
 
 **Para E8 (recordatorios):** `chores.DueToday(app, householdID, now)` devuelve las veces pendientes de hoy o atrasadas de las tareas activas repetitivas, con a quiénes les tocan; `chores.PendingUndated(app, householdID)` devuelve las sin fecha pendientes.
 
+### `chores.Service` (para otros módulos, #159)
+
+Lo pueden usar los módulos que declaren `chores` como dependencia (obligatoria u opcional). Crear desde la web y desde el servicio comparten el mismo camino (`prepareNewTask` e `insertTask` en `hooks.go`; la validación es el hook `validateTask`).
+
+```go
+svc := chores.NewService()
+ids, err := svc.CreateTasks(app, chores.CreateTasksInput{
+    HouseholdID: h, ActorID: userID,
+    Tasks: []chores.NewTask{{
+        Title: "Sacar la basura", Repeat: chores.RepeatWeekdays, Weekdays: []string{"thu"},
+        AssignMode: chores.AssignFixed, People: []string{luisID},
+    }, {
+        Title: "Limpiar el horno", Repeat: chores.RepeatOnce, AssignMode: chores.AssignAnyone,
+    }},
+}) // → ids en orden, error
+err = svc.ValidateTasks(app, in) // mismas comprobaciones, no guarda nada
+```
+
+- `NewTask`: `Title`, `Icon`; `Repeat` (`every_days` con `IntervalDays`, `weekdays` con `Weekdays` `mon`…`sun`, `monthly` con `MonthDay`, `once` = sin fecha); `AssignMode` (`fixed` con una o varias `People`, `rotation` con `People` en orden de turno —no en tareas sin fecha—, `anyone` sin `People`); `FirstDay` (`YYYY-MM-DD` local, `""` = hoy; no en tareas sin fecha).
+- La tarea es **idéntica a una creada a mano**: mismas validaciones y normalización, primera vez (nunca antes de hoy ni a más de un año; se mueve al primer día que encaje), turno (el primero de la lista), `created_by`/`updated_by` = actor, tope de 200 tareas (las sin fecha hechas no cuentan) y actividad `task_created`. Crear una tarea no manda push (igual que a mano).
+- Todo o nada, en una transacción; se le puede pasar la app de una transacción del llamante. Como mucho `chores.MaxCreateTasks` (50) por llamada.
+- Errores `*router.ApiError` en español: 403 si el actor no existe, no es miembro (también admin de plataforma sin membership o casa inexistente) o el módulo está desactivado; 400 con «Tarea N: …» si una tarea no es válida (personas que no son miembros de la casa, días de la semana desconocidos, fecha con formato incorrecto, etc.), «No hay tareas que crear.», tope de la casa o de la llamada.
+- Sin campo de nota: las tareas no tienen notas (la issue lo pedía como opcional; añadirlo requeriría una migración y otra issue).
+
+Pruebas en `server/internal/modules/chores/create_service_test.go` (igual que a mano, validación, aislamiento entre casas, todo o nada y tope).
+
 ## Actividad (D10)
 
 En la misma transacción que la tarea, `module_id = "chores"`:

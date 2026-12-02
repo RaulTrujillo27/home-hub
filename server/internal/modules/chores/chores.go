@@ -3,7 +3,8 @@
 // once without a date, assigned to specific people, by turns or to anyone,
 // with a history of who did what.
 // Tasks are written through PocketBase's records API, guarded by the rules in
-// migrations.go and the hooks in hooks.go; the history is written only by the
+// migrations.go and the hooks in hooks.go (other modules create them through
+// the public Service, create.go); the history is written only by the
 // module routes (done, skip, postpone, undo) and the agenda projects the next
 // veces. Due days are household-local days (recurrence.go).
 package chores

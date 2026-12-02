@@ -15,6 +15,7 @@ Regla de oro: **ningún módulo importa código interno de otro**. Si necesitas 
 4. **Acceso a datos**: lo normal es usar la API de registros de PocketBase (`/api/collections/<colección>/records`) protegida por las rules. Solo si necesitas lógica propia, crea rutas con `modules.Routes(se, ID)` (`server/internal/modules/routes.go`), que devuelve el grupo `/api/m/<id>/households/{householdId}` y ya responde 401 sin sesión, 403 sin membership y 403 con el módulo desactivado en esa casa. Estas rutas tienen un límite de 120 peticiones por minuto por persona (ver [core.md](core.md)). La lógica de negocio va en un servicio del módulo, no en el handler.
 5. **Hooks y actividad**: para dejar rastro en el feed de la casa, llama a `activity.Record(app, household, actor, ID, "<action>", activity.Ref{Collection, ID}, "<resumen>")` (`internal/core/activity`) dentro de la misma transacción que el cambio (ver `recordNoteCreated` en `board/board.go`). El resumen (máx. 200 caracteres) solo lleva datos ya visibles para la casa: nada de tokens, códigos, emails ni contenido que pueda borrarse.
 6. **Dependencias** entre módulos: decláralas en `Dependencies()`. `modules.RegisterAll` valida al arrancar ids duplicados, dependencias inexistentes y ciclos.
+   - **Dependencias opcionales** (#161): si tu módulo usa el servicio público de otro **solo en las casas donde esté activo**, implementa además `OptionalDependencies() []string` (interfaz `modules.OptionalDependent`). Puedes importar su servicio público igual que una obligatoria (`TestModuleImports` admite ambas), pero activar tu módulo **no** lo activa y se puede desactivar aunque el tuyo siga activo. Antes de ofrecer algo, pregunta con `hubcore.ModuleEnabled(app, householdID, "<id>")` (`internal/core`); aun así, el servicio llamado vuelve a comprobar actor y módulo activo y responde 403 si está desactivado. `RegisterAll` valida también las opcionales (ids registrados, sin ciclos contando las dos clases, no declarar la misma como obligatoria y opcional) y las registra antes que tu módulo.
 7. **Registro**: añade `<id>.Module{}` a la lista `registered` de `server/cmd/hub/main.go` (único punto de registro).
 
 ## 2. Frontend (`web/src/modules/<id>/`)
@@ -33,7 +34,7 @@ Regla de oro: **ningún módulo importa código interno de otro**. Si necesitas 
 El estado vive en `household_modules` (por casa y `module_id`). Solo owners de la casa o el admin de plataforma lo cambian (`PUT /api/hub/households/{id}/modules/{moduleId}`):
 
 - **Activar** un módulo activa también, en la misma transacción, sus dependencias inactivas.
-- **Desactivar** se rechaza (400, nombrando los módulos) si otro módulo activo depende de él.
+- **Desactivar** se rechaza (400, nombrando los módulos) si otro módulo activo depende de él (las dependencias opcionales no cuentan).
 - **Datos conservados, acceso bloqueado**: con el módulo desactivado sus datos no se pueden leer ni cambiar (ni por `/api/m` ni por `/api/collections/...`), pero no se borran y reaparecen al reactivarlo. Su historial de actividad también reaparece.
 - Cada cambio deja un evento núcleo (`module_enabled` / `module_disabled`).
 
