@@ -106,6 +106,20 @@ describe('pantalla de la lista', () => {
     expect(screen.getByRole('checkbox', { name: 'Marcar Yogur' })).toBeChecked()
   })
 
+  it('cada producto pendiente muestra quién lo añadió; los marcados solo quién los marcó', async () => {
+    setup().seed(
+      serverItem('Pan', { added_by: 'u1' }),
+      serverItem('Leche', { added_by: 'u2' }),
+      serverItem('Yogur', { added_by: 'u1', checked: true, checked_by: 'u2', checked_at: '2026-11-28 17:05:00.000Z' }),
+    )
+    renderApp('/h/h1/shopping')
+    await ready('Pan')
+    expect(row('Pan')).toHaveTextContent(/Añadido por Anita/)
+    expect(row('Leche')).toHaveTextContent('Añadido por Luis')
+    expect(row('Yogur')).toHaveTextContent('Marcado por Luis')
+    expect(row('Yogur')).not.toHaveTextContent('Añadido por')
+  })
+
   it('carga: esqueleto mientras llega la lista', async () => {
     setup().hangFetch = true
     renderApp('/h/h1/shopping')
