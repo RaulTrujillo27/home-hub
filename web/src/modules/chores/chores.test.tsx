@@ -16,7 +16,10 @@ const item = (task: string, title: string, day: string, extra: Item = {}): Item 
   task, title, icon: '🧹', day, due_on: `${day} 11:00:00.000Z`, assign_mode: 'rotation', assignee: 'u1', pending: true, overdue: false, ...extra,
 })
 const agenda = (items: Item[], extra: Item = {}) => ({
-  from: '2026-11-30', to: '2026-12-06', today: '2026-11-30', timezone: 'Europe/Madrid', items, ...extra,
+  from: '2026-11-30', to: '2026-12-06', today: '2026-11-30', timezone: 'Europe/Madrid', items, undated: [], ...extra,
+})
+const undated = (task: string, title: string, assignees: string[], extra: Item = {}): Item => ({
+  task, title, icon: '🖌️', assign_mode: assignees.length ? 'fixed' : 'anyone', assignee: assignees[0] ?? '', assignees, ...extra,
 })
 const AGENDA = agenda([
   item('t2', 'Regar las plantas', '2026-11-26', { overdue: true, assignee: '', assign_mode: 'anyone', icon: '🪴' }),
@@ -357,7 +360,7 @@ describe('alta y edición', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(create).toHaveBeenCalledWith({
       household: 'h1', title: 'Fregar', icon: '', repeat: 'weekdays', interval_days: 0, weekdays: ['tue', 'fri'], month_day: 0,
-      due_on: '2026-12-01', assign_mode: 'rotation', assignee: '', rotation: ['u2', 'u1'],
+      due_on: '2026-12-01', assign_mode: 'rotation', assignees: [], rotation: ['u2', 'u1'],
     })
     expect(await screen.findByText('Tarea creada.')).toBeInTheDocument()
     // Creating a task records an activity event (D10): the feed is refreshed.
@@ -375,8 +378,9 @@ describe('alta y edición', () => {
     fireEvent.change(within(dialog).getByLabelText('Se repite'), { target: { value: 'monthly' } })
     fireEvent.change(within(dialog).getByLabelText('Día del mes'), { target: { value: '31' } })
     expect(within(dialog).getByText('El día 31 de cada mes (o el último)')).toBeInTheDocument()
-    fireEvent.click(within(dialog).getByRole('radio', { name: 'Una persona' }))
-    await waitFor(() => expect(within(dialog).getByLabelText('Persona')).toHaveValue('u1'))
+    // «Personas concretas» (#150) replaces «Una persona»: you are chosen by default.
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Personas concretas' }))
+    await waitFor(() => expect(within(dialog).getByRole('checkbox', { name: 'Anita' })).toBeChecked())
     fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar' }))
     expect(await within(dialog).findByText('Esta casa ya tiene el máximo de 200 tareas.')).toBeInTheDocument()
   })
@@ -397,7 +401,7 @@ describe('alta y edición', () => {
     await waitFor(() => expect(update).toHaveBeenCalled())
     expect(update).toHaveBeenCalledWith('t1', {
       title: 'Sacar la basura', icon: '🧹', repeat: 'every_days', interval_days: 1, weekdays: [], month_day: 0,
-      assign_mode: 'rotation', assignee: '', rotation: ['u1', 'u2'],
+      assign_mode: 'rotation', assignees: [], rotation: ['u1', 'u2'],
     })
   })
 })
@@ -567,5 +571,180 @@ describe('widget del panel', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     renderApp('/h/h1')
     expect(await screen.findByText('No se ha podido mostrar «Tareas».', {}, { timeout: 4000 })).toBeInTheDocument()
+  })
+})
+
+describe('sin fecha y varias personas (#150)', () => {
+  const MIXED = agenda([
+    item('t1', 'Sacar la basura', '2026-11-30', { assign_mode: 'fixed', assignee: 'u2', assignees: ['u2', 'u1'] }),
+    item('t3', 'Limpiar el baño', '2026-12-02', { assignee: 'u2', assignees: ['u2'], assign_mode: 'fixed' }),
+  ], {
+    undated: [
+      undated('t7', 'Pintar los radiadores', ['u1', 'u2']),
+      undated('t8', 'Ordenar el trastero', []),
+      undated('t9', 'Arreglar la persiana', ['u2']),
+    ],
+  })
+  const UNDATED_TASK = task('t7', 'Pintar los radiadores', {
+    icon: '🖌️', repeat: 'once', interval_days: 0, due_on: '', done: false, assign_mode: 'fixed', assignee: 'u1', assignees: ['u1', 'u2'], rotation: [], turn: '',
+  })
+
+  it('Hoy: varias personas en la fila y bloque «Sin fecha» debajo con solo «Hecho»; marcarla no envía fecha', async () => {
+    const { send } = setup({ agenda: MIXED })
+    renderApp('/h/h1/chores')
+    const todayRow = within(await screen.findByRole('list', { name: 'Tareas de hoy' })).getByRole('listitem')
+    expect(todayRow).toHaveTextContent('Te toca a ti y a Luis')
+    const block = screen.getByRole('region', { name: 'Sin fecha' })
+    const rows = within(within(block).getByRole('list', { name: 'Tareas sin fecha' })).getAllByRole('listitem')
+    expect(rows).toHaveLength(3)
+    expect(rows[0]).toHaveTextContent('Pintar los radiadores')
+    expect(rows[0]).toHaveTextContent('Te toca a ti y a Luis')
+    expect(rows[1]).toHaveTextContent('Cualquiera')
+    expect(rows[2]).toHaveTextContent('Le toca a Luis')
+    // D4: no skip or postpone for an undated task.
+    expect(within(rows[0]!).queryByRole('button', { name: /Más opciones/ })).not.toBeInTheDocument()
+    expect(within(rows[0]!).queryByText(/Atrasada/)).not.toBeInTheDocument()
+
+    fireEvent.click(within(rows[0]!).getByRole('button', { name: 'Hecho: Pintar los radiadores' }))
+    expect(await screen.findByText('«Pintar los radiadores» hecha.')).toBeInTheDocument()
+    const [path, opts] = actionCalls(send)[0]!
+    expect(path).toBe('/api/m/chores/households/h1/tasks/t7/done')
+    expect(opts).toMatchObject({ method: 'POST', body: {} })
+    expect((opts.body as Record<string, unknown>).due_on).toBeUndefined()
+  })
+
+  it('Hoy sin nada para hoy pero con tareas sin fecha: lo dice y muestra el bloque', async () => {
+    setup({ agenda: agenda([], { undated: [undated('t7', 'Pintar los radiadores', ['u1'])] }) })
+    renderApp('/h/h1/chores')
+    expect(await screen.findByRole('heading', { name: 'No hay tareas para hoy' })).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Sin fecha' })).getByText('Pintar los radiadores')).toBeInTheDocument()
+  })
+
+  it('Semana: las sin fecha no salen; Por persona: cifra aparte y la de varias personas en cada una', async () => {
+    setup({ agenda: MIXED })
+    renderApp('/h/h1/chores')
+    await screen.findByRole('region', { name: 'Sin fecha' })
+    tab('Semana')
+    expect(screen.queryByText('Pintar los radiadores')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Sin fecha' })).not.toBeInTheDocument()
+    tab('Por persona')
+    const anita = screen.getByRole('region', { name: /Anita/ })
+    expect(within(anita).getByText('Sacar la basura')).toBeInTheDocument()
+    expect(anita).toHaveTextContent('· 1 esta semana')
+    expect(anita).toHaveTextContent('· 1 sin fecha')
+    const luisBox = screen.getByRole('region', { name: /Luis/ })
+    expect(within(luisBox).getAllByRole('listitem')).toHaveLength(2)
+    expect(luisBox).toHaveTextContent('· 2 sin fecha')
+    const anyone = screen.getByRole('region', { name: /Para cualquiera/ })
+    expect(anyone).toHaveTextContent('· 1 sin fecha')
+    expect(screen.queryByText('Pintar los radiadores')).not.toBeInTheDocument()
+  })
+
+  it('widget: no cuenta las sin fecha como de hoy y las muestra aparte', async () => {
+    setup({ agenda: MIXED })
+    renderApp('/h/h1')
+    expect(await screen.findByText('Queda 1 para hoy.')).toBeInTheDocument()
+    expect(within(screen.getByRole('list', { name: 'Tareas de hoy' })).getAllByRole('listitem')).toHaveLength(1)
+    expect(screen.getByText('Y 3 sin fecha: Pintar los radiadores, Ordenar el trastero y Arreglar la persiana.')).toBeInTheDocument()
+  })
+
+  it('widget: solo sin fecha y más de 3', async () => {
+    setup({ agenda: agenda([], { undated: ['A', 'B', 'C', 'D'].map((t, i) => undated(`t${i}`, t, [])) }) })
+    renderApp('/h/h1')
+    expect(await screen.findByText('Nada pendiente hoy.')).toBeInTheDocument()
+    expect(screen.getByText('Y 4 sin fecha: A, B, C y 1 más.')).toBeInTheDocument()
+  })
+
+  it('alta «Una vez, sin fecha» para dos personas: sin primera vez ni turnos', async () => {
+    setup()
+    const create = vi.spyOn(pb.collection('chores_tasks'), 'create').mockResolvedValue(UNDATED_TASK as never)
+    renderApp('/h/h1/chores')
+    await screen.findByText('Sacar la basura')
+    fireEvent.click(screen.getByRole('button', { name: 'Nueva tarea' }))
+    const dialog = sheet()
+    fireEvent.change(within(dialog).getByLabelText('Título'), { target: { value: 'Pintar los radiadores' } })
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Por turnos' }))
+    fireEvent.change(within(dialog).getByLabelText('Se repite'), { target: { value: 'once' } })
+    expect(within(dialog).queryByLabelText('Primera vez')).not.toBeInTheDocument()
+    expect(within(dialog).queryByRole('radio', { name: 'Por turnos' })).not.toBeInTheDocument()
+    expect(within(dialog).getByText('Una vez, sin fecha', { selector: 'p' })).toBeInTheDocument()
+    // Turns are not offered for an undated task: it falls back to specific people.
+    expect(within(dialog).getByRole('radio', { name: 'Personas concretas' })).toBeChecked()
+
+    const people = within(dialog).getByRole('group', { name: 'Personas' })
+    await waitFor(() => expect(within(people).getByRole('checkbox', { name: 'Anita' })).toBeChecked())
+    fireEvent.click(within(people).getByRole('checkbox', { name: 'Anita' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar' }))
+    expect(within(dialog).getByText('Elige a la persona o personas a las que les toca.')).toBeInTheDocument()
+    expect(create).not.toHaveBeenCalled()
+
+    fireEvent.click(within(people).getByRole('checkbox', { name: 'Luis' }))
+    fireEvent.click(within(people).getByRole('checkbox', { name: 'Anita' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar' }))
+    await waitFor(() => expect(create).toHaveBeenCalled())
+    expect(create).toHaveBeenCalledWith({
+      household: 'h1', title: 'Pintar los radiadores', icon: '', repeat: 'once', interval_days: 0, weekdays: [], month_day: 0,
+      assign_mode: 'fixed', assignees: ['u2', 'u1'], rotation: [],
+    })
+    expect(await screen.findByText('Tarea creada.')).toBeInTheDocument()
+  })
+
+  it('editar: de repetitiva a sin fecha (D7) y de sin fecha a repetitiva', async () => {
+    setup({ tasks: [task('t1', 'Sacar la basura'), UNDATED_TASK] })
+    const update = vi.spyOn(pb.collection('chores_tasks'), 'update').mockResolvedValue(UNDATED_TASK as never)
+    renderApp('/h/h1/chores')
+    await screen.findByText('Sacar la basura')
+    tab('Todas las tareas')
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar Sacar la basura' }))
+    let dialog = screen.getByRole('dialog', { name: 'Editar tarea' })
+    fireEvent.change(within(dialog).getByLabelText('Se repite'), { target: { value: 'once' } })
+    expect(within(dialog).getByText(/Se quitará la fecha/)).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar cambios' }))
+    await waitFor(() => expect(update).toHaveBeenCalled())
+    expect(update).toHaveBeenLastCalledWith('t1', expect.objectContaining({ repeat: 'once', interval_days: 0, assign_mode: 'fixed', assignees: ['u1'], rotation: [] }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Editar Pintar los radiadores' }))
+    dialog = screen.getByRole('dialog', { name: 'Editar tarea' })
+    expect(within(dialog).getByLabelText('Se repite')).toHaveValue('once')
+    expect(within(dialog).getByText('Sin fecha: se hace cuando se pueda.')).toBeInTheDocument()
+    const people = within(dialog).getByRole('group', { name: 'Personas' })
+    expect(within(people).getByRole('checkbox', { name: 'Anita' })).toBeChecked()
+    expect(within(people).getByRole('checkbox', { name: 'Luis' })).toBeChecked()
+    fireEvent.change(within(dialog).getByLabelText('Se repite'), { target: { value: 'every_days' } })
+    expect(within(dialog).getByText(/Empieza hoy/)).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar cambios' }))
+    await waitFor(() => expect(update).toHaveBeenLastCalledWith('t7', expect.objectContaining({ repeat: 'every_days', interval_days: 1, assignees: ['u1', 'u2'] })))
+  })
+
+  it('Todas las tareas: solo las no hechas; sin fecha con sus personas', async () => {
+    const { tasks } = setup({ tasks: [...TASKS, UNDATED_TASK] })
+    renderApp('/h/h1/chores')
+    await screen.findByText('Sacar la basura')
+    tab('Todas las tareas')
+    const list = await screen.findByRole('list', { name: 'Todas las tareas' })
+    expect(tasks).toHaveBeenCalledWith(expect.objectContaining({ filter: 'household = "h1" && done = false' }))
+    expect(within(list).getByText('Pintar los radiadores').closest('li')).toHaveTextContent('Una vez, sin fecha · Anita y Luis')
+  })
+
+  it('Historial: a quiénes les tocaba, sin «vez del» en una sin fecha; deshacer con 409 se explica en línea', async () => {
+    const { send } = setup({
+      history: [completion('c9', { task: 't7', task_title: 'Pintar los radiadores', done_by: 'u2', due_to: 'u1', due_to_people: ['u1', 'u2'], due_on: '' })],
+      action: () => {
+        throw apiError(409, 'La tarea ha cambiado desde que se marcó; ya no se puede deshacer.')
+      },
+    })
+    renderApp('/h/h1/chores')
+    await screen.findByText('Sacar la basura')
+    tab('Historial')
+    const list = await screen.findByRole('list', { name: 'Historial de noviembre de 2026' })
+    const markRow = within(list).getByRole('listitem')
+    expect(markRow).toHaveTextContent('Hecha por Luis · les tocaba a Anita y Luis')
+    expect(markRow).not.toHaveTextContent('vez del')
+    // Done undated tasks are not in the task list, but the filter still offers them.
+    expect(within(screen.getByLabelText('Tarea')).getByRole('option', { name: 'Pintar los radiadores' })).toBeInTheDocument()
+    fireEvent.click(within(markRow).getByRole('button', { name: 'Deshacer: Pintar los radiadores' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('La tarea ha cambiado desde que se marcó; ya no se puede deshacer.')
+    expect(actionCalls(send)[0]![0]).toBe('/api/m/chores/households/h1/tasks/t7/undo')
   })
 })

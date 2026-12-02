@@ -7,7 +7,8 @@ import { useMembership, usePerson } from '../contract'
 import { choresErrorMessage, marksCountQuery, MAX_ICON, MAX_TITLE, type AssignMode, type Task } from './api'
 import { localDay, relativeDay, todayIn } from './days'
 import { moveItem, TASK_GONE, useDeleteTask, useHouseholdZone, useSaveTask } from './hooks'
-import { repeatProblem, repeatSummary, sortWeekdays, WEEKDAYS, type Repeat, type RepeatKind, type Weekday } from './repeat'
+import { peopleOf } from './people'
+import { ONCE_LABEL, repeatProblem, repeatSummary, sortWeekdays, WEEKDAYS, type Repeat, type RepeatKind, type Weekday } from './repeat'
 
 type Props = { householdId: string; task: Task | null; onDone: (said: string) => void; onCancel: () => void }
 
@@ -17,13 +18,20 @@ const REPEAT_OPTIONS: [RepeatKind, string][] = [
   ['every_days', 'Cada cierto número de días'],
   ['weekdays', 'Ciertos días de la semana'],
   ['monthly', 'Un día al mes'],
+  ['once', ONCE_LABEL],
 ]
-const MODES: [AssignMode, string][] = [['fixed', 'Una persona'], ['rotation', 'Por turnos'], ['anyone', 'Cualquiera']]
+const MODES: [AssignMode, string][] = [['fixed', 'Personas concretas'], ['rotation', 'Por turnos'], ['anyone', 'Cualquiera']]
+/** The server's limit of people per task. */
+const MAX_PEOPLE = 20
 
 const chip =
   'flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl text-center border border-slate-300 bg-white px-3 font-medium text-slate-800 has-[:checked]:border-brand-600 has-[:checked]:bg-teal-50 has-[:checked]:text-brand-700 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-600'
 
-/** Add (task = null) or edit a task: title, icon, repetition (D1), first day and who (D7). Errors inline. */
+/**
+ * Add (task = null) or edit a task: title, icon, repetition (D1) or "Una vez,
+ * sin fecha" (#150), first day and who (D7): one or several specific people,
+ * by turns (not for an undated task, #150 D1) or anyone. Errors inline.
+ */
 export function TaskForm({ householdId, task, onDone, onCancel }: Props) {
   const timeZone = useHouseholdZone(householdId)
   const today = todayIn(timeZone)
@@ -38,8 +46,9 @@ export function TaskForm({ householdId, task, onDone, onCancel }: Props) {
   const [weekdays, setWeekdays] = useState<Weekday[]>(sortWeekdays(task?.weekdays ?? []))
   const [monthDay, setMonthDay] = useState(task?.month_day ? String(task.month_day) : String(Number(today.slice(8))))
   const [firstDay, setFirstDay] = useState(today)
-  const [mode, setMode] = useState<AssignMode>(task?.assign_mode ?? 'anyone')
-  const [assignee, setAssignee] = useState(task?.assignee ?? '')
+  const [chosenMode, setMode] = useState<AssignMode>(task?.assign_mode ?? 'anyone')
+  // Specific people (#150): null until the user changes them.
+  const [chosen, setChosen] = useState<string[] | null>(null)
   // Turn order and who takes part (D7): null until the user changes it.
   const [order, setOrder] = useState<string[] | null>(null)
   const [included, setIncluded] = useState<string[] | null>(null)
@@ -52,7 +61,11 @@ export function TaskForm({ householdId, task, onDone, onCancel }: Props) {
   const taskRotation = task?.assign_mode === 'rotation' ? task.rotation : []
   const turnOrder = order ?? [...taskRotation.filter(isMember), ...memberIds.filter((id) => !taskRotation.includes(id))]
   const inTurns = included ?? (taskRotation.length ? taskRotation.filter(isMember) : memberIds)
-  const fixedPerson = isMember(assignee) ? assignee : userId
+  const once = kind === 'once'
+  // Turns are not offered for an undated task: it becomes specific people (#150 D1).
+  const mode: AssignMode = once && chosenMode === 'rotation' ? 'fixed' : chosenMode
+  const taskPeople = task?.assign_mode === 'fixed' ? peopleOf(task) : []
+  const people = chosen ?? (taskPeople.some(isMember) ? taskPeople.filter(isMember) : userId ? [userId] : [])
 
   const repeat: Repeat = {
     repeat: kind,
@@ -63,7 +76,7 @@ export function TaskForm({ householdId, task, onDone, onCancel }: Props) {
   const summary = repeatSummary(repeat)
   // D7: whoever left is skipped; the warning tells before saving.
   const gone = members.data
-    ? [...new Set([...(task?.assign_mode === 'fixed' && task.assignee ? [task.assignee] : []), ...taskRotation])].filter((id) => !isMember(id))
+    ? [...new Set([...taskPeople, ...taskRotation])].filter((id) => !isMember(id))
     : []
   const error = save.error ? choresErrorMessage(save.error, { notFound: TASK_GONE }) : null
 
@@ -75,6 +88,10 @@ export function TaskForm({ householdId, task, onDone, onCancel }: Props) {
     const next = moveItem(turnOrder, i, delta)
     setOrder(next)
     setMoved(`${person(turnOrder[i]!).name} pasa al puesto ${i + delta + 1}.`)
+  }
+
+  function togglePerson(id: string) {
+    setChosen(people.includes(id) ? people.filter((x) => x !== id) : [...people, id])
   }
 
   function toggleTurn(id: string) {
@@ -89,14 +106,15 @@ export function TaskForm({ householdId, task, onDone, onCancel }: Props) {
     if (!text) found.title = 'Escribe el título.'
     const bad = repeatProblem(repeat)
     if (bad) found.repeat = bad
-    if (!task && (!firstDay || firstDay < today)) found.first = firstDay ? 'La primera vez no puede ser anterior a hoy.' : 'Elige la primera vez.'
-    if (mode === 'fixed' && !fixedPerson) found.assign = 'Elige a la persona a la que le toca.'
+    if (!task && !once && (!firstDay || firstDay < today)) found.first = firstDay ? 'La primera vez no puede ser anterior a hoy.' : 'Elige la primera vez.'
+    if (mode === 'fixed' && !people.length) found.assign = 'Elige a la persona o personas a las que les toca.'
+    if (mode === 'fixed' && people.length > MAX_PEOPLE) found.assign = `Elige como mucho ${MAX_PEOPLE} personas.`
     if (mode === 'rotation' && !rotation.length) found.assign = 'Elige al menos una persona para los turnos.'
     setProblems(found)
     if (Object.keys(found).length) return
     const draft = {
       title: text, icon: icon.trim(), ...repeat,
-      assign_mode: mode, assignee: mode === 'fixed' ? fixedPerson : '', rotation: mode === 'rotation' ? rotation : [],
+      assign_mode: mode, assignees: mode === 'fixed' ? people : [], rotation: mode === 'rotation' ? rotation : [],
     }
     save.mutate({ draft, firstDay }, { onSuccess: () => onDone(task ? 'Cambios guardados.' : 'Tarea creada.') })
   }
@@ -133,16 +151,14 @@ export function TaskForm({ householdId, task, onDone, onCancel }: Props) {
       <p aria-live="polite" className="font-semibold text-brand-700">{summary}</p>
       {problems.repeat && <p role="alert" className="text-sm font-medium text-red-700">{problems.repeat}</p>}
 
-      {task ? (
-        <p className="text-sm text-slate-600">{`Próxima vez: ${relativeDay(localDay(task.due_on, timeZone), today)}. Si cambias la repetición, se recalcula desde hoy.`}</p>
-      ) : (
+      <When task={task} once={once} today={today} timeZone={timeZone}>
         <Field label="Primera vez" type="date" min={today} value={firstDay} onChange={(e) => setFirstDay(e.target.value)} error={problems.first} />
-      )}
+      </When>
 
       <fieldset className="flex flex-col gap-1.5">
         <legend className="mb-1.5 font-medium text-slate-800">¿A quién le toca?</legend>
-        <div className="grid grid-cols-3 gap-1.5">
-          {MODES.map(([id, label]) => (
+        <div className={`grid ${once ? 'grid-cols-2' : 'grid-cols-3'} gap-1.5`}>
+          {MODES.filter(([id]) => !(once && id === 'rotation')).map(([id, label]) => (
             <label key={id} className={chip}>
               <input type="radio" name="assign_mode" className="sr-only" checked={mode === id} onChange={() => setMode(id)} />
               {label}
@@ -152,13 +168,24 @@ export function TaskForm({ householdId, task, onDone, onCancel }: Props) {
       </fieldset>
       {gone.map((id) => (
         <p key={id} className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
-          {`${person(id, 'Antiguo miembro').name} ya no está en la casa: ${task?.assign_mode === 'fixed' ? 'elige a otra persona.' : 'se quitará de los turnos.'}`}
+          {`${person(id, 'Antiguo miembro').name} ya no está en la casa: ${task?.assign_mode === 'fixed' ? 'se quitará de la tarea.' : 'se quitará de los turnos.'}`}
         </p>
       ))}
       {mode === 'fixed' && (
-        <Select label="Persona" value={fixedPerson} onChange={(e) => setAssignee(e.target.value)}>
-          {members.data?.map((m) => <option key={m.user} value={m.user}>{person(m.user).name}</option>)}
-        </Select>
+        <fieldset className="flex flex-col gap-1">
+          <legend className="mb-1.5 font-medium text-slate-800">Personas</legend>
+          {memberIds.map((id) => {
+            const p = person(id)
+            return (
+              <label key={id} className="flex min-h-12 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-2 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-600">
+                <input type="checkbox" className="size-5 shrink-0 accent-brand-600" checked={people.includes(id)} onChange={() => togglePerson(id)} aria-label={p.name} />
+                <Avatar name={p.name} color={p.color} size="sm" />
+                <span className="min-w-0 break-words">{p.name}</span>
+              </label>
+            )
+          })}
+          <p className="text-sm text-slate-600">Una o varias. La marca cualquiera de ellas y queda hecha para todas.</p>
+        </fieldset>
       )}
       {mode === 'rotation' && (
         <Turns
@@ -187,6 +214,19 @@ export function TaskForm({ householdId, task, onDone, onCancel }: Props) {
       )}
     </form>
   )
+}
+
+type WhenProps = { task: Task | null; once: boolean; today: string; timeZone: string; children: ReactNode }
+
+/** When it is done: the first day (new repeating task), the next vez (editing) or none (undated, #150 D7). */
+function When({ task, once, today, timeZone, children }: WhenProps): ReactNode {
+  const wasOnce = task?.repeat === 'once'
+  let text: string
+  if (once) text = wasOnce || !task ? 'Sin fecha: se hace cuando se pueda.' : 'Sin fecha: se hace cuando se pueda. Se quitará la fecha al guardar.'
+  else if (!task) return children
+  else if (wasOnce) text = 'Empieza hoy (o el primer día que toque desde hoy).'
+  else text = `Próxima vez: ${relativeDay(localDay(task.due_on, timeZone), today)}. Si cambias la repetición, se recalcula desde hoy.`
+  return <p className="text-sm text-slate-600">{text}</p>
 }
 
 type TurnsProps = {

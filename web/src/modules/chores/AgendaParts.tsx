@@ -6,6 +6,7 @@ import { useMembership } from '../contract'
 import { choresErrorMessage, isStatus, type AgendaItem } from './api'
 import { overdueLabel, relativeDay } from './days'
 import { postponeDefault, toDayPhrase, usePersonName, type ChoreActions } from './hooks'
+import { peopleOf, whoPhrase } from './people'
 
 /** What just happened (aria-live) with "Deshacer" after a mark (D13), or the expected error. */
 export function ActionNotice({ actions }: { actions: ChoreActions }) {
@@ -61,12 +62,16 @@ type RowProps = {
   onMenu?: (item: AgendaItem) => void
 }
 
-/** A vez: icon, title, when and who (color and name), and "Hecho" + menu when it is the pending one. */
+/**
+ * A vez: icon, title, when and who (color and name of each person), and
+ * "Hecho" + menu when it is the pending one. An undated task has no day and
+ * no menu (#150 D4).
+ */
 export function AgendaRow({ householdId, item, today, actions, showWho = true, showDay = false, onMenu }: RowProps) {
   const personName = usePersonName(householdId)
-  // "Te toca a ti" for the current user, "Le toca a {nombre}" for the others (page and widget alike).
+  // "Te toca a ti (y a Ana)", "Le toca a Ana", "Les toca a Ana y Luis" (page and widget alike).
   const { userId } = useMembership(householdId)
-  const who = personName(item.assignee)
+  const people = peopleOf(item)
   const busy = actions.busy === item.task
   const when = item.overdue ? overdueLabel(item.day, today) : showDay ? relativeDay(item.day, today) : ''
   return (
@@ -76,15 +81,12 @@ export function AgendaRow({ householdId, item, today, actions, showWho = true, s
         <p className="break-words font-semibold text-slate-900">{item.title}</p>
         {when && <p className={`text-sm first-letter:uppercase ${item.overdue ? 'font-semibold text-red-700' : 'text-slate-600'}`}>{when}</p>}
         {showWho && (
-          <p className="flex items-center gap-1.5 text-sm text-slate-700">
-            {item.assignee ? (
-              <>
-                <Avatar name={who.name} color={who.color} size="sm" />
-                <span>{item.assignee === userId ? 'Te toca a ti' : `Le toca a ${who.name}`}</span>
-              </>
-            ) : (
-              <span>Cualquiera</span>
-            )}
+          <p className="flex flex-wrap items-center gap-1.5 text-sm text-slate-700">
+            {people.map((id) => {
+              const p = personName(id)
+              return <Avatar key={id} name={p.name} color={p.color} size="sm" />
+            })}
+            <span className="min-w-0 break-words">{whoPhrase(people, userId, (id) => personName(id).name)}</span>
           </p>
         )}
       </div>

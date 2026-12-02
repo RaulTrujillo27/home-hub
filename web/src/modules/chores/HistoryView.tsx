@@ -9,6 +9,7 @@ import { formatDateTime, useMembership, usePerson } from '../contract'
 import { choresErrorMessage, historyQuery, laterMarksQuery, tasksQuery, type Completion } from './api'
 import { currentMonth, dayLabel, localDay, monthLabel, monthName, shiftMonth } from './days'
 import { useHouseholdZone, type ChoreActions } from './hooks'
+import { joinList } from './repeat'
 
 type Props = { householdId: string; actions: ChoreActions }
 
@@ -40,6 +41,9 @@ export function HistoryView({ householdId, actions }: Props) {
   }
   const shown = all.filter((c) => (!byPerson || c.done_by === byPerson) && (!byTask || c.task === byTask))
   const icons = new Map((tasks.data ?? []).map((t) => [t.id, t.icon]))
+  // Done undated tasks are not in the task list (#150 D5): the filter also offers the tasks of this month's marks.
+  const taskOptions = new Map((tasks.data ?? []).map((t) => [t.id, t.title]))
+  for (const c of all) if (!taskOptions.has(c.task)) taskOptions.set(c.task, c.task_title)
 
   return (
     <section aria-label="Historial" className="flex flex-col gap-4">
@@ -59,7 +63,7 @@ export function HistoryView({ householdId, actions }: Props) {
         </Select>
         <Select label="Tarea" value={byTask} onChange={(e) => setByTask(e.target.value)}>
           <option value="">Todas</option>
-          {tasks.data?.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
+          {[...taskOptions].map(([id, title]) => <option key={id} value={id}>{title}</option>)}
         </Select>
       </div>
       {q.isPending && <Skeleton label="Cargando historial…" />}
@@ -108,8 +112,12 @@ type RowProps = {
 
 function HistoryRow({ mark, icon, timeZone, name, canUndo, busy, onUndo }: RowProps) {
   const by = `${mark.kind === 'skipped' ? 'Saltada' : 'Hecha'} por ${name(mark.done_by)}`
-  const forWho = mark.due_to ? `le tocaba a ${name(mark.due_to)}` : 'para cualquiera'
-  const day = localDay(mark.due_on, timeZone)
+  const people = mark.due_to_people?.length ? mark.due_to_people : mark.due_to ? [mark.due_to] : []
+  const forWho = !people.length
+    ? 'para cualquiera'
+    : `${people.length === 1 ? 'le tocaba' : 'les tocaba'} a ${joinList(people.map(name))}`
+  // An undated task's mark has no vez (#150).
+  const day = mark.due_on ? localDay(mark.due_on, timeZone) : ''
   return (
     <li className="flex min-h-14 items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3">
       <span aria-hidden="true" className="text-2xl">{mark.kind === 'skipped' ? '⏭️' : icon || '✅'}</span>

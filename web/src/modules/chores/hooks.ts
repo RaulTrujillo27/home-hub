@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { activityKey, useHousehold, usePerson } from '../contract'
 import {
-  choresErrorMessage, choresKey, createTask, deleteTask, isStatus, markTask, postponeTask, setPaused, undoMark, updateTask,
+  choresErrorMessage, choresKey, createTask, deleteTask, isStatus, markTask, postponeTask, setPaused, undatedAsItem, undoMark, updateTask,
   type Agenda, type AgendaItem, type MarkKind, type Task, type TaskDraft,
 } from './api'
 import { addDays, dayLabel, relativeDay } from './days'
@@ -28,6 +28,11 @@ export function usePersonName(householdId: string) {
 export function todayItems(agenda: Agenda): AgendaItem[] {
   const items = agenda.items.filter((i) => i.overdue || i.day === agenda.today)
   return [...items.filter((i) => i.overdue), ...items.filter((i) => !i.overdue)]
+}
+
+/** Pending undated tasks (#150 D6) as rows: never overdue, never on a day. */
+export function undatedItems(agenda: Agenda): AgendaItem[] {
+  return (agenda.undated ?? []).map(undatedAsItem)
 }
 
 /** "Posponer a mañana": the day after the vez or after today, whichever is later (the server's default). */

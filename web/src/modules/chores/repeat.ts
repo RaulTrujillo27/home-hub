@@ -1,8 +1,8 @@
 // How a task repeats (D1), in words. The server computes every date; this
 // only describes the choice and checks it before sending, with the server's
-// own messages.
+// own messages. `once` is a one-off task without a date (#150).
 
-export type RepeatKind = 'every_days' | 'weekdays' | 'monthly'
+export type RepeatKind = 'every_days' | 'weekdays' | 'monthly' | 'once'
 export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun'
 
 export type Repeat = { repeat: RepeatKind; interval_days: number; weekdays: Weekday[]; month_day: number }
@@ -18,7 +18,8 @@ export function sortWeekdays(days: readonly string[]): Weekday[] {
   return WEEKDAYS.map(([id]) => id).filter((id) => days.includes(id))
 }
 
-function joinList(words: string[]): string {
+/** "A", "A y B", "A, B y C". */
+export function joinList(words: string[]): string {
   if (words.length <= 1) return words.join('')
   return `${words.slice(0, -1).join(', ')} y ${words[words.length - 1]}`
 }
@@ -35,9 +36,12 @@ export function repeatProblem(r: Repeat): string | null {
   return null
 }
 
-/** "Cada día", "Cada martes y viernes", "El día 31 de cada mes (o el último)"; '' when incomplete. */
+export const ONCE_LABEL = 'Una vez, sin fecha'
+
+/** "Cada día", "Cada martes y viernes", "El día 31 de cada mes (o el último)", "Una vez, sin fecha"; '' when incomplete. */
 export function repeatSummary(r: Repeat): string {
   if (repeatProblem(r)) return ''
+  if (r.repeat === 'once') return ONCE_LABEL
   if (r.repeat === 'every_days') return r.interval_days === 1 ? 'Cada día' : `Cada ${r.interval_days} días`
   if (r.repeat === 'weekdays') {
     const days = sortWeekdays(r.weekdays)

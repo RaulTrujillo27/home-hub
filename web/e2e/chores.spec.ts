@@ -2,7 +2,7 @@ import { expect, test, type APIRequestContext, type Browser, type Locator, type 
 import { ADMIN_EMAIL, WEB_URL } from './support/env'
 import { apiLogin, asSession, stateOf, type Session, type State } from './support/seed'
 
-// E5 Tareas de la casa (#99) against the real server + the production build, at
+// E5 Tareas de la casa (#99, and #152 for undated tasks of several people) against the real server + the production build, at
 // 375 px: two members share a task by turns (deterministic turn, undo, skip,
 // postpone, history), the panel widget, and isolation from another household
 // and with the module turned off.
@@ -34,8 +34,11 @@ let eva: Session
 let idA = ''
 let idB = ''
 
-type ServerTask = { id: string; title: string; due_on: string; assign_mode: string; rotation: string[]; turn: string; assignee: string }
-type ServerMark = { id: string; task: string; kind: string; done_by: string; due_to: string }
+type ServerTask = {
+  id: string; title: string; repeat: string; due_on: string; done: boolean; assign_mode: string; rotation: string[]; turn: string; assignee: string
+  assignees: string[]
+}
+type ServerMark = { id: string; task: string; kind: string; done_by: string; due_to: string; due_to_people: string[]; due_on: string }
 type AgendaItem = { task: string; title: string; day: string; assignee: string; pending: boolean }
 type Agenda = { today: string; items: AgendaItem[] }
 
@@ -314,4 +317,74 @@ test('aislamiento: alguien de otra casa no ve ni abre las tareas; con el módulo
   await admin.enableModule(idA, 'chores')
   expect(await serverTasks(ana, idA)).toEqual(tasks)
   expect((await serverMarks(ana, idA)).map((m) => m.id)).toEqual(marks.map((m) => m.id))
+})
+
+test('#150: A crea una tarea sin fecha para A y B; B la marca, sale del historial al deshacer y vuelve; la otra casa no la ve', async ({ browser }) => {
+  const PAINT = `Pintar los radiadores ${run}`
+  const page = await open(browser, stateOf(ana))
+  await openChores(page)
+  await page.getByRole('button', { name: 'Nueva tarea' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Nueva tarea' })
+  await sheet.getByLabel('Título').fill(PAINT)
+  await sheet.getByLabel('Se repite').selectOption('once')
+  // No first day and no turns for an undated task (#150 D1).
+  await expect(sheet.getByLabel('Primera vez')).toHaveCount(0)
+  await expect(sheet.getByText('Por turnos', { exact: true })).toHaveCount(0)
+  await sheet.getByText('Personas concretas', { exact: true }).click()
+  const people = sheet.getByRole('group', { name: 'Personas' })
+  await expect(people.getByRole('checkbox', { name: 'Ana' })).toBeChecked()
+  await people.getByRole('checkbox', { name: 'Beto' }).check()
+  await sheet.getByRole('button', { name: 'Guardar', exact: true }).click()
+  await expect(sheet).toHaveCount(0)
+  await notice(page, 'Tarea creada.')
+  const undatedBlock = (p: Page) => p.getByRole('main').getByRole('region', { name: 'Sin fecha' })
+  await expect(row(undatedBlock(page), PAINT)).toContainText('Te toca a ti y a Beto')
+  const t = await serverTask(ana, PAINT)
+  expect(t).toMatchObject({ repeat: 'once', due_on: '', done: false, assign_mode: 'fixed', assignees: [ana.record.id, beto.record.id] })
+  await page.context().close()
+
+  // B sees it as hers too, and marks it: done for both, out of the lists.
+  const other = await open(browser, stateOf(beto))
+  await openChores(other)
+  const paint = row(undatedBlock(other), PAINT)
+  await expect(paint).toContainText('Te toca a ti y a Ana')
+  await expect(paint.getByRole('button', { name: /Más opciones/ })).toHaveCount(0)
+  await view(other, 'Semana')
+  await expect(other.getByText(PAINT, { exact: true })).toHaveCount(0)
+  await view(other, 'Hoy')
+  await row(undatedBlock(other), PAINT).getByRole('button', { name: `Hecho: ${PAINT}` }).click()
+  await notice(other, `«${PAINT}» hecha.`)
+  await expect(other.getByRole('main').getByText(PAINT, { exact: true })).toHaveCount(0)
+  expect(await serverTask(beto, PAINT)).toMatchObject({ done: true, due_on: '' })
+  expect((await serverMarks(beto, idA))[0]).toMatchObject({
+    task: t.id, kind: 'done', done_by: beto.record.id, due_to_people: [ana.record.id, beto.record.id], due_on: '',
+  })
+  await view(other, 'Todas las tareas')
+  await expect(other.getByRole('list', { name: 'Todas las tareas' })).toBeVisible()
+  await expect(other.getByText(PAINT, { exact: true })).toHaveCount(0)
+
+  // History: done by B for both; Deshacer brings it back to pending.
+  await view(other, 'Historial')
+  const history = other.getByRole('list', { name: /^Historial de / })
+  await expect(row(history, PAINT)).toContainText('Hecha por Beto · les tocaba a Ana y Beto')
+  await row(history, PAINT).getByRole('button', { name: `Deshacer: ${PAINT}` }).click()
+  await notice(other, `Deshecho: «${PAINT}» vuelve a estar pendiente.`)
+  await expect(row(history, PAINT)).toHaveCount(0)
+  expect(await serverTask(beto, PAINT)).toMatchObject({ done: false })
+  await view(other, 'Hoy')
+  await expect(row(undatedBlock(other), PAINT)).toContainText('Te toca a ti y a Ana')
+  // The panel widget shows it apart from today's.
+  await other.goto(`/h/${idA}`)
+  await expect(other.getByRole('region', { name: 'Tareas' })).toContainText(`sin fecha: ${PAINT}`)
+  await other.context().close()
+
+  // Someone of another household: nothing of it, by screen or API.
+  const asEva = asSession(api, eva)
+  expect((await asEva.get(`/api/collections/chores_tasks/records/${t.id}`)).status()).toBe(404)
+  expect((await asEva.get(`/api/m/chores/households/${idA}/agenda`)).status()).toBe(403)
+  expect((await asEva.post(`/api/m/chores/households/${idA}/tasks/${t.id}/done`, {})).status()).toBe(403)
+  expect((await asEva.post(`/api/m/chores/households/${idB}/tasks/${t.id}/done`, {})).status()).toBe(404)
+  const evaAgenda = (await (await asEva.get(`/api/m/chores/households/${idB}/agenda`)).json()) as { undated?: { title: string }[] }
+  expect((evaAgenda.undated ?? []).map((u) => u.title)).not.toContain(PAINT)
+  expect(await serverTask(ana, PAINT)).toMatchObject({ done: false })
 })
