@@ -85,6 +85,11 @@ func TestMigrationPeopleUndated(t *testing.T) {
 		"household": coretest.HouseA, "task": "taskonce0000000", "task_title": "Pintar", "kind": "done",
 		"done_by": coretest.Alice, "due_to_people": []string{coretest.Alice, coretest.Carol}, "done_at": "2026-12-03 18:00:00.000Z",
 	})
+	// The undated mark of a task that became repeating afterwards (D7).
+	coretest.Save(t, app, "chores_completions", "complwasonce000", map[string]any{
+		"household": coretest.HouseA, "task": "taskfixed000000", "task_title": "Regar", "kind": "done",
+		"done_by": coretest.Alice, "done_at": "2026-12-02 18:00:00.000Z",
+	})
 
 	// Down: undated tasks (and their history) go; the rest is as before.
 	if err := chores.PeopleUndatedDown(app); err != nil {
@@ -95,6 +100,12 @@ func TestMigrationPeopleUndated(t *testing.T) {
 	}
 	if _, err := app.FindRecordById("chores_completions", "complonce000000"); err == nil {
 		t.Fatal("undated history survived down")
+	}
+	if _, err := app.FindRecordById("chores_completions", "complwasonce000"); err == nil {
+		t.Fatal("undated mark of a now repeating task survived down (due_on is required again)")
+	}
+	if c := get("chores_completions", "complfixed00000"); c.GetDateTime("due_on").String() != due {
+		t.Fatalf("dated history after down: %v", c.PublicExport())
 	}
 	if r := get("chores_tasks", "taskfixed000000"); r.GetString("assignee") != coretest.Carol || r.Collection().Fields.GetByName("assignees") != nil {
 		t.Fatalf("after down: %v", r.PublicExport())

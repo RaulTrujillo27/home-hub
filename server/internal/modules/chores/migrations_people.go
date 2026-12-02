@@ -60,7 +60,7 @@ func peopleUndatedUp(app core.App) error {
 }
 
 // peopleUndatedDown deletes the undated tasks (and, by cascade, their
-// history), keeps the first person of each task in assignee and of each mark
+// history) and any other mark without vez, keeps the first person of each task in assignee and of each mark
 // in due_to, and removes the new fields.
 func peopleUndatedDown(app core.App) error {
 	once, err := app.FindAllRecords(colTasks, dbx.HashExp{"repeat": RepeatOnce})
@@ -71,6 +71,13 @@ func peopleUndatedDown(app core.App) error {
 		if err := app.Delete(r); err != nil {
 			return err
 		}
+	}
+	// Undated marks of tasks that became repeating afterwards (D7) have no
+	// vez, which is required again below.
+	if _, err := app.DB().NewQuery(
+		"DELETE FROM {{" + colCompletions + "}} WHERE [[due_on]] = '' OR [[due_on]] IS NULL",
+	).Execute(); err != nil {
+		return err
 	}
 	if _, err := app.DB().NewQuery(
 		"UPDATE {{" + colTasks + "}} SET [[assignee]] = COALESCE(json_extract([[assignees]], '$[0]'), '') WHERE [[assign_mode]] = 'fixed' AND json_array_length([[assignees]]) > 0",

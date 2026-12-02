@@ -502,3 +502,113 @@ func TestChoresUndatedTasksIsolation(t *testing.T) {
 		Register: register,
 	})
 }
+
+// Undo restores what the mark changed only while the task keeps its kind:
+// if it went from undated to repeating (or back) in between, 409.
+func TestUndoAfterKindChange(t *testing.T) {
+	w := choresWorld(t, true)
+	a := newAPI(t, w)
+	undo := func(task, completion string) (int, string) {
+		return a.do(http.MethodPost, routeURL(coretest.HouseA, "/tasks/"+task+"/undo"), coretest.Alice, map[string]any{"completion": completion})
+	}
+	var res struct {
+		Completion struct {
+			ID string `json:"id"`
+		} `json:"completion"`
+	}
+	// Undated mark, then the task becomes repeating.
+	r := a.create(coretest.Alice, map[string]any{"repeat": "once", "assign_mode": "anyone"})
+	_, out := a.markUndated(r.ID, "done", coretest.Alice)
+	a.mustJSON(out, &res)
+	if status, out := a.do(http.MethodPatch, tasksURL+"/"+r.ID, coretest.Alice, map[string]any{"repeat": "every_days", "interval_days": 2}); status != 200 {
+		t.Fatalf("to repeating: %d %s", status, out)
+	}
+	before, due := a.task(r.ID)
+	status, out := undo(r.ID, res.Completion.ID)
+	if status != 409 || !strings.Contains(out, "La tarea ha cambiado desde que se marcó") {
+		t.Fatalf("undo undated mark of a repeating task: %d %s", status, out)
+	}
+	if after, d := a.task(r.ID); d != due || after.GetBool("done") != before.GetBool("done") || a.count("chores_completions", dbx.HashExp{"task": r.ID}) != 1 {
+		t.Fatal("undo changed something")
+	}
+	// Dated mark, then the task becomes undated.
+	_, out = a.mark(coretest.HouseA, taskFixA, "done", coretest.Alice, today(t), nil)
+	a.mustJSON(out, &res)
+	if status, out := a.do(http.MethodPatch, tasksURL+"/"+taskFixA, coretest.Alice, map[string]any{"repeat": "once"}); status != 200 {
+		t.Fatalf("to undated: %d %s", status, out)
+	}
+	status, out = undo(taskFixA, res.Completion.ID)
+	if status != 409 || !strings.Contains(out, "La tarea ha cambiado desde que se marcó") {
+		t.Fatalf("undo dated mark of an undated task: %d %s", status, out)
+	}
+	if got, _ := a.task(taskFixA); !got.GetDateTime("due_on").IsZero() || a.count("chores_completions", dbx.HashExp{"task": taskFixA}) != 1 {
+		t.Fatal("undo changed something")
+	}
+}
+
+// Done undated tasks are kept up to chores.MaxDoneUndated per household:
+// marking one more purges the oldest done ones (by when they were marked),
+// with their history; other households are untouched.
+func TestDoneUndatedPurge(t *testing.T) {
+	w := choresWorld(t, true)
+	a := newAPI(t, w)
+	col, err := a.app.FindCollectionByNameOrId("chores_tasks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed := func(house, id string) {
+		r := core.NewRecord(col)
+		if id != "" {
+			r.Id = id
+		}
+		r.Load(map[string]any{"household": house, "title": "Hecha", "repeat": "once", "assign_mode": "anyone", "done": true})
+		if err := a.app.SaveNoValidate(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err = a.app.RunInTransaction(func(tx core.App) error {
+		for i := 0; i < chores.MaxDoneUndated; i++ {
+			r := core.NewRecord(col)
+			if i == 0 {
+				r.Id = "taskoldestdone0"
+			}
+			r.Load(map[string]any{"household": coretest.HouseA, "title": "Hecha", "repeat": "once", "assign_mode": "anyone", "done": true})
+			if err := tx.SaveNoValidate(r); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed(coretest.HouseB, "taskdoneb000000")
+	coretest.Save(t, a.app, "chores_completions", "compoldestdone0", map[string]any{
+		"household": coretest.HouseA, "task": "taskoldestdone0", "task_title": "Hecha", "kind": "done",
+		"done_by": coretest.Alice, "done_at": "2026-01-01 10:00:00.000Z",
+	})
+	// The oldest one was marked long ago.
+	if _, err := a.app.DB().NewQuery("UPDATE chores_tasks SET updated = '2026-01-01 10:00:00.000Z' WHERE id = 'taskoldestdone0'").Execute(); err != nil {
+		t.Fatal(err)
+	}
+	done := func(house string) int {
+		return a.count("chores_tasks", dbx.HashExp{"household": house, "repeat": "once", "done": true})
+	}
+
+	r := a.create(coretest.Alice, map[string]any{"repeat": "once", "assign_mode": "anyone"})
+	if status, out := a.markUndated(r.ID, "done", coretest.Alice); status != 200 {
+		t.Fatalf("done: %d %s", status, out)
+	}
+	if n := done(coretest.HouseA); n != chores.MaxDoneUndated {
+		t.Fatalf("done undated in A = %d, want %d", n, chores.MaxDoneUndated)
+	}
+	if a.record("chores_tasks", "taskoldestdone0") != nil || a.record("chores_completions", "compoldestdone0") != nil {
+		t.Fatal("the oldest done task (or its history) survived")
+	}
+	if got, _ := a.task(r.ID); !got.GetBool("done") {
+		t.Fatal("the task just marked was purged")
+	}
+	if done(coretest.HouseB) != 1 {
+		t.Fatal("B was purged")
+	}
+}

@@ -57,7 +57,7 @@ Las dos colecciones llevan `household` (relación obligatoria, `cascadeDelete`) 
 | `created_by` / `updated_by` | relación a `users` | las pone el servidor; `created_by` es inmutable |
 | `created` / `updated` | fecha | automáticas |
 
-Como máximo **200 tareas por casa** (incluidas las pausadas; sin contar las sin fecha ya hechas): crear la 201 responde 400 «Esta casa ya tiene el máximo de 200 tareas.». Deshacer una sin fecha hecha siempre se permite, aunque deje la casa por encima del máximo.
+Como máximo **200 tareas por casa** (incluidas las pausadas; sin contar las sin fecha ya hechas): crear la 201 responde 400 «Esta casa ya tiene el máximo de 200 tareas.». Deshacer una sin fecha hecha siempre se permite, aunque deje la casa por encima del máximo. Las sin fecha hechas se guardan hasta **1000 por casa**: al marcar una más se borran las hechas más antiguas (por cuándo se marcaron), con su historial; así su número no crece sin tope sin bloquear a la casa (la web no las lista para borrarlas a mano).
 
 Los parámetros que no corresponden al tipo de repetición o al modo de asignación se vacían al guardar.
 
@@ -78,7 +78,7 @@ Los parámetros que no corresponden al tipo de repetición o al modo de asignaci
 
 Si se borra una cuenta, las referencias a ella se vacían (PocketBase); una tarea de personas concretas o por turnos que se queda sin personas se trata como «Cualquiera».
 
-**Migración** `1796947200_chores_people_undated` (#151): añade `once`, `done`, `assignees` y `due_to_people` (y `due_on` del historial pasa a opcional); las tareas `fixed` existentes pasan a `assignees = [assignee]` sin tocar su próxima vez, y el historial a `due_to_people = [due_to]`. El `down` borra las tareas sin fecha (con su historial) y quita los campos nuevos.
+**Migración** `1796947200_chores_people_undated` (#151): añade `once`, `done`, `assignees` y `due_to_people` (y `due_on` del historial pasa a opcional); las tareas `fixed` existentes pasan a `assignees = [assignee]` sin tocar su próxima vez, y el historial a `due_to_people = [due_to]`. El `down` borra las tareas sin fecha (con su historial) y las marcas sin vez de tareas que pasaron a repetitivas, y quita los campos nuevos.
 
 ## Permisos
 
@@ -124,7 +124,7 @@ Rutas propias bajo `/api/m/chores/households/{householdId}` (`modules.Routes`): 
 | `POST /tasks/{taskId}/undo` | `{ "completion": "<id>" }` | `{ "task": <registro> }`. Borra la entrada y devuelve `due_on` y `turn` a como estaban; en una sin fecha, `done: false` (vuelve a pendientes) |
 | `GET /agenda` | `from`, `to` (`YYYY-MM-DD`, ambos incluidos; por defecto hoy y hoy + 6; máx. 31 días; `from` entre hoy − 366 y hoy + 366 días) | `Agenda` (abajo) |
 
-Las acciones son **transaccionales**: se relee la tarea dentro de la transacción y, si `due_on` ya no es la vez pendiente (doble toque, otra persona se adelantó; en una sin fecha: ya hecha, o se mandó un `due_on`), **409** «Esta tarea ya estaba hecha o ha cambiado. Actualiza la lista.» sin escribir nada. Otros errores: 400 «Indica qué vez estás marcando.», «La tarea está en pausa.», «Elige un día válido.», «Elige un día entre hoy y la siguiente vez, después de la fecha prevista.» (posponer: `to` posterior a la vez, no anterior a hoy y como mucho la vez que vendría después), «Indica qué marca quieres deshacer.», «Las tareas sin fecha no se pueden saltar ni posponer.» (#150 D4); 404 «Esa marca ya no existe.»; 409 «Solo se puede deshacer la última marca de cada tarea.».
+Las acciones son **transaccionales**: se relee la tarea dentro de la transacción y, si `due_on` ya no es la vez pendiente (doble toque, otra persona se adelantó; en una sin fecha: ya hecha, o se mandó un `due_on`), **409** «Esta tarea ya estaba hecha o ha cambiado. Actualiza la lista.» sin escribir nada. Otros errores: 400 «Indica qué vez estás marcando.», «La tarea está en pausa.», «Elige un día válido.», «Elige un día entre hoy y la siguiente vez, después de la fecha prevista.» (posponer: `to` posterior a la vez, no anterior a hoy y como mucho la vez que vendría después), «Indica qué marca quieres deshacer.», «Las tareas sin fecha no se pueden saltar ni posponer.» (#150 D4); 404 «Esa marca ya no existe.»; 409 «La tarea ha cambiado desde que se marcó; ya no se puede deshacer.» (deshacer una marca sin fecha de una tarea que ahora es repetitiva, o al revés); 409 «Solo se puede deshacer la última marca de cada tarea.».
 
 `Agenda`:
 

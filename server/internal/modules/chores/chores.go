@@ -24,6 +24,10 @@ const (
 	MaxPeople = 20
 	// MaxTasks is the most tasks a household may have.
 	MaxTasks = 200
+	// MaxDoneUndated is how many done undated tasks (outside MaxTasks, #150
+	// D5) a household keeps: marking one more purges the oldest done ones,
+	// with their history.
+	MaxDoneUndated = 1000
 	// MaxAgendaOffset bounds how far from today an agenda may start (days).
 	MaxAgendaOffset = 366
 	// MaxAgendaDays is the longest agenda range, both ends included.

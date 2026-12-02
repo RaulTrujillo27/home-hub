@@ -147,6 +147,11 @@ func Mark(app core.App, householdID, taskID, dueOn, kind, actorID string, now ti
 		if err := tx.Save(task); err != nil {
 			return err
 		}
+		if task.GetBool("done") {
+			if err := purgeDoneUndated(tx, householdID, task.Id); err != nil {
+				return err
+			}
+		}
 		res.Task, res.Completion = task, c
 		return nil
 	})
@@ -196,8 +201,9 @@ func Postpone(app core.App, householdID, taskID, dueOn, to string, now time.Time
 
 // Undo removes a history entry and restores the due day and turn the task
 // had before it (D13); undoing the mark of an undated task makes it pending
-// again. Only the last entry of each task can be undone (409 otherwise). The
-// caller authorizes.
+// again. Only the last entry of each task can be undone, and only while the
+// task keeps its kind, undated or repeating (409 otherwise). The caller
+// authorizes.
 func Undo(app core.App, householdID, taskID, completionID string) (*core.Record, error) {
 	if strings.TrimSpace(completionID) == "" {
 		return nil, apis.NewBadRequestError("Indica qué marca quieres deshacer.", nil)
@@ -225,7 +231,13 @@ func Undo(app core.App, householdID, taskID, completionID string) (*core.Record,
 		if last.Id != c.Id {
 			return apis.NewApiError(409, "Solo se puede deshacer la última marca de cada tarea.", nil)
 		}
-		if prev := c.GetDateTime("prev_due_on"); !prev.IsZero() {
+		// A mark without vez is an undated one; if the task changed kind
+		// since (D7), there is nothing coherent to restore.
+		prev := c.GetDateTime("prev_due_on")
+		if prev.IsZero() != (task.GetString("repeat") == RepeatOnce) {
+			return apis.NewApiError(409, "La tarea ha cambiado desde que se marcó; ya no se puede deshacer.", nil)
+		}
+		if !prev.IsZero() {
 			task.Set("due_on", prev)
 			task.Set("turn", c.GetString("prev_turn"))
 		} else {
@@ -242,6 +254,31 @@ func Undo(app core.App, householdID, taskID, completionID string) (*core.Record,
 		return nil
 	})
 	return out, err
+}
+
+// purgeDoneUndated keeps at most MaxDoneUndated done undated tasks in the
+// household: the oldest ones by when they were marked (updated) are deleted
+// with their history, never keep (the task just marked). Done undated tasks
+// are outside MaxTasks (#150 D5), so without this their rows would grow
+// without bound; rejecting the mark instead would block the household, and
+// the web cannot list done undated tasks to delete them by hand.
+func purgeDoneUndated(tx core.App, householdID, keep string) error {
+	var old []*core.Record
+	err := tx.RecordQuery(colTasks).
+		AndWhere(dbx.HashExp{"household": householdID, "repeat": RepeatOnce, "done": true}).
+		AndWhere(dbx.Not(dbx.HashExp{"id": keep})).
+		OrderBy("updated DESC", "id DESC").
+		Offset(MaxDoneUndated - 1).
+		All(&old)
+	if err != nil {
+		return err
+	}
+	for _, r := range old {
+		if err := tx.Delete(r); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func lastCompletion(app core.App, householdID, taskID string) (*core.Record, error) {
