@@ -21,6 +21,7 @@ const (
 	msgTaskNotFound = "La tarea no existe."
 	msgStale        = "Esta tarea ya estaba hecha o ha cambiado. Actualiza la lista."
 	msgBadVez       = "Indica qué vez estás marcando."
+	msgUndatedOnly  = "Las tareas sin fecha no se pueden saltar ni posponer."
 )
 
 // errStale is the 409 when the vez sent is no longer the pending one (double
@@ -53,8 +54,11 @@ func resolveDay(s string, loc *time.Location) (Day, bool) {
 }
 
 // pendingTask loads, inside tx, the task of the household (404 otherwise) and
-// checks that dueOn is still its pending vez (409 otherwise).
-func pendingTask(tx core.App, householdID, taskID, dueOn string, loc *time.Location) (*core.Record, Day, error) {
+// checks that dueOn is still its pending vez (409 otherwise). An undated
+// task is pending while not done and has no vez: a dueOn sent for it means
+// the client is stale (409); it can only be marked done (D4: 400 when
+// undatedOK is false).
+func pendingTask(tx core.App, householdID, taskID, dueOn string, undatedOK bool, loc *time.Location) (*core.Record, Day, error) {
 	task, err := findInHousehold(tx, colTasks, householdID, taskID)
 	if err != nil {
 		return nil, Day{}, err
@@ -62,7 +66,19 @@ func pendingTask(tx core.App, householdID, taskID, dueOn string, loc *time.Locat
 	if task == nil {
 		return nil, Day{}, apis.NewNotFoundError(msgTaskNotFound, nil)
 	}
-	vez, ok := resolveDay(strings.TrimSpace(dueOn), loc)
+	dueOn = strings.TrimSpace(dueOn)
+	if task.GetString("repeat") == RepeatOnce {
+		switch {
+		case !undatedOK:
+			return nil, Day{}, apis.NewBadRequestError(msgUndatedOnly, nil)
+		case task.GetBool("paused"):
+			return nil, Day{}, apis.NewBadRequestError("La tarea está en pausa.", nil)
+		case dueOn != "" || task.GetBool("done"):
+			return nil, Day{}, errStale()
+		}
+		return task, Day{}, nil
+	}
+	vez, ok := resolveDay(dueOn, loc)
 	if !ok {
 		return nil, Day{}, apis.NewBadRequestError(msgBadVez, nil)
 	}
@@ -78,10 +94,11 @@ func pendingTask(tx core.App, householdID, taskID, dueOn string, loc *time.Locat
 
 // Mark records the pending vez dueOn of a task as done or skipped by actorID
 // at now, in one transaction (D2, D3, D5, D6): it writes the history entry
-// (who did it, whose it was, which vez, the previous state for undo) and
-// schedules the next vez. Done passes the turn to the next person after
-// whose it was; skipped keeps it. If dueOn is not the pending vez any more,
-// 409 and nothing changes. The caller authorizes.
+// (who did it, everyone it was for, which vez, the previous state for undo)
+// and schedules the next vez. Done passes the turn to the next person after
+// whose it was; skipped keeps it. An undated task (dueOn "") is only marked
+// done: it becomes inactive (done) and is not rescheduled. If dueOn is not
+// the pending vez any more, 409 and nothing changes. The caller authorizes.
 func Mark(app core.App, householdID, taskID, dueOn, kind, actorID string, now time.Time) (*MarkResult, error) {
 	res := &MarkResult{}
 	err := app.RunInTransaction(func(tx core.App) error {
@@ -89,7 +106,7 @@ func Mark(app core.App, householdID, taskID, dueOn, kind, actorID string, now ti
 		if err != nil {
 			return err
 		}
-		task, due, err := pendingTask(tx, householdID, taskID, dueOn, loc)
+		task, due, err := pendingTask(tx, householdID, taskID, dueOn, kind == KindDone, loc)
 		if err != nil {
 			return err
 		}
@@ -104,23 +121,28 @@ func Mark(app core.App, householdID, taskID, dueOn, kind, actorID string, now ti
 		}
 		c := core.NewRecord(collection)
 		c.Load(map[string]any{
-			"household":   householdID,
-			"task":        task.Id,
-			"task_title":  task.GetString("title"),
-			"kind":        kind,
-			"done_by":     actorID,
-			"due_to":      dueTo,
-			"due_on":      task.GetDateTime("due_on"),
-			"done_at":     now.UTC(),
-			"prev_due_on": task.GetDateTime("due_on"),
-			"prev_turn":   task.GetString("turn"),
+			"household":     householdID,
+			"task":          task.Id,
+			"task_title":    task.GetString("title"),
+			"kind":          kind,
+			"done_by":       actorID,
+			"due_to":        first(dueTo),
+			"due_to_people": dueTo,
+			"due_on":        task.GetDateTime("due_on"),
+			"done_at":       now.UTC(),
+			"prev_due_on":   task.GetDateTime("due_on"),
+			"prev_turn":     task.GetString("turn"),
 		})
 		if err := tx.Save(c); err != nil {
 			return err
 		}
-		task.Set("due_on", ruleOf(task).Next(due, DayIn(now, loc)).Stored(loc))
-		if kind == KindDone && task.GetString("assign_mode") == AssignRotation {
-			task.Set("turn", nextTurn(task.GetStringSlice("rotation"), dueTo, members))
+		if task.GetString("repeat") == RepeatOnce {
+			task.Set("done", true)
+		} else {
+			task.Set("due_on", ruleOf(task).Next(due, DayIn(now, loc)).Stored(loc))
+			if kind == KindDone && task.GetString("assign_mode") == AssignRotation {
+				task.Set("turn", nextTurn(task.GetStringSlice("rotation"), first(dueTo), members))
+			}
 		}
 		if err := tx.Save(task); err != nil {
 			return err
@@ -145,7 +167,7 @@ func Postpone(app core.App, householdID, taskID, dueOn, to string, now time.Time
 		if err != nil {
 			return err
 		}
-		task, due, err := pendingTask(tx, householdID, taskID, dueOn, loc)
+		task, due, err := pendingTask(tx, householdID, taskID, dueOn, false, loc)
 		if err != nil {
 			return err
 		}
@@ -173,8 +195,9 @@ func Postpone(app core.App, householdID, taskID, dueOn, to string, now time.Time
 }
 
 // Undo removes a history entry and restores the due day and turn the task
-// had before it (D13). Only the last entry of each task can be undone (409
-// otherwise). The caller authorizes.
+// had before it (D13); undoing the mark of an undated task makes it pending
+// again. Only the last entry of each task can be undone (409 otherwise). The
+// caller authorizes.
 func Undo(app core.App, householdID, taskID, completionID string) (*core.Record, error) {
 	if strings.TrimSpace(completionID) == "" {
 		return nil, apis.NewBadRequestError("Indica qué marca quieres deshacer.", nil)
@@ -204,8 +227,11 @@ func Undo(app core.App, householdID, taskID, completionID string) (*core.Record,
 		}
 		if prev := c.GetDateTime("prev_due_on"); !prev.IsZero() {
 			task.Set("due_on", prev)
+			task.Set("turn", c.GetString("prev_turn"))
+		} else {
+			// The mark of an undated task: it is pending again.
+			task.Set("done", false)
 		}
-		task.Set("turn", c.GetString("prev_turn"))
 		if err := tx.Save(task); err != nil {
 			return err
 		}
@@ -236,33 +262,49 @@ func lastCompletion(app core.App, householdID, taskID string) (*core.Record, err
 
 // AgendaItem is one vez of a task: the pending one (Pending, Overdue when
 // its day is before today) or a projected one, assuming each is done on its
-// day. Assignee is whose turn it would be ("" = anyone).
+// day. Assignees is whose it would be (the specific people or the turn;
+// empty = anyone); Assignee is the first of them ("" = anyone), kept for the
+// web deployed before #151.
 type AgendaItem struct {
-	Task       string `json:"task"`
-	Title      string `json:"title"`
-	Icon       string `json:"icon"`
-	Day        string `json:"day"`
-	DueOn      string `json:"due_on"`
-	AssignMode string `json:"assign_mode"`
-	Assignee   string `json:"assignee"`
-	Pending    bool   `json:"pending"`
-	Overdue    bool   `json:"overdue"`
+	Task       string   `json:"task"`
+	Title      string   `json:"title"`
+	Icon       string   `json:"icon"`
+	Day        string   `json:"day"`
+	DueOn      string   `json:"due_on"`
+	AssignMode string   `json:"assign_mode"`
+	Assignee   string   `json:"assignee"`
+	Assignees  []string `json:"assignees"`
+	Pending    bool     `json:"pending"`
+	Overdue    bool     `json:"overdue"`
+}
+
+// UndatedItem is a pending undated task (not done, not paused): it has no day
+// and is never in Items (D6).
+type UndatedItem struct {
+	Task       string   `json:"task"`
+	Title      string   `json:"title"`
+	Icon       string   `json:"icon"`
+	AssignMode string   `json:"assign_mode"`
+	Assignee   string   `json:"assignee"`
+	Assignees  []string `json:"assignees"`
 }
 
 // Agenda is the answer of GET …/agenda.
 type Agenda struct {
-	From     string       `json:"from"`
-	To       string       `json:"to"`
-	Today    string       `json:"today"`
-	Timezone string       `json:"timezone"`
-	Items    []AgendaItem `json:"items"`
+	From     string        `json:"from"`
+	To       string        `json:"to"`
+	Today    string        `json:"today"`
+	Timezone string        `json:"timezone"`
+	Items    []AgendaItem  `json:"items"`
+	Undated  []UndatedItem `json:"undated"`
 }
 
-// BuildAgenda projects the veces of the household's active tasks between
-// from and to ("YYYY-MM-DD", both included, at most MaxAgendaDays; from
-// defaults to today and to to from+6). An overdue pending vez is listed once
-// (D3), when today is in the range. Paused tasks are left out (D12). The
-// caller authorizes.
+// BuildAgenda projects the veces of the household's active repeating tasks
+// between from and to ("YYYY-MM-DD", both included, at most MaxAgendaDays;
+// from defaults to today and to to from+6). An overdue pending vez is listed
+// once (D3), when today is in the range. Paused tasks are left out (D12).
+// Pending undated tasks go apart, in Undated, whatever the range. The caller
+// authorizes.
 func BuildAgenda(app core.App, householdID, from, to string, now time.Time) (*Agenda, error) {
 	loc, err := householdLocation(app, householdID)
 	if err != nil {
@@ -296,11 +338,42 @@ func BuildAgenda(app core.App, householdID, from, to string, now time.Time) (*Ag
 	if err != nil {
 		return nil, err
 	}
-	return &Agenda{From: start.String(), To: end.String(), Today: today.String(), Timezone: loc.String(), Items: items}, nil
+	undated, err := PendingUndated(app, householdID)
+	if err != nil {
+		return nil, err
+	}
+	return &Agenda{From: start.String(), To: end.String(), Today: today.String(), Timezone: loc.String(), Items: items, Undated: undated}, nil
+}
+
+// PendingUndated lists the household's undated tasks that are neither done
+// nor paused, with whose they are, by title. For the agenda and the weekly
+// notice.
+func PendingUndated(app core.App, householdID string) ([]UndatedItem, error) {
+	tasks, err := app.FindAllRecords(colTasks, dbx.HashExp{"household": householdID, "repeat": RepeatOnce, "paused": false, "done": false})
+	if err != nil {
+		return nil, err
+	}
+	members, err := memberSet(app, householdID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]UndatedItem, 0, len(tasks))
+	for _, t := range tasks {
+		who := responsible(t, members)
+		out = append(out, UndatedItem{
+			Task: t.Id, Title: t.GetString("title"), Icon: t.GetString("icon"),
+			AssignMode: t.GetString("assign_mode"), Assignee: first(who), Assignees: who,
+		})
+	}
+	slices.SortFunc(out, func(a, b UndatedItem) int {
+		return cmp.Or(cmp.Compare(a.Title, b.Title), cmp.Compare(a.Task, b.Task))
+	})
+	return out, nil
 }
 
 // DueToday is what is due today in the household, and whose it is: the
-// pending vez of each active task due today or overdue. For reminders (E8).
+// pending vez of each active repeating task due today or overdue (undated
+// tasks are never due, D3). For reminders (E8).
 func DueToday(app core.App, householdID string, now time.Time) ([]AgendaItem, error) {
 	loc, err := householdLocation(app, householdID)
 	if err != nil {
@@ -314,7 +387,7 @@ func DueToday(app core.App, householdID string, now time.Time) ([]AgendaItem, er
 	return slices.DeleteFunc(items, func(it AgendaItem) bool { return !it.Pending }), nil
 }
 
-// project lists the veces in [start, end] of every active task.
+// project lists the veces in [start, end] of every active repeating task.
 func project(app core.App, householdID string, loc *time.Location, today, start, end Day) ([]AgendaItem, error) {
 	tasks, err := app.FindAllRecords(colTasks, dbx.HashExp{"household": householdID, "paused": false})
 	if err != nil {
@@ -327,9 +400,13 @@ func project(app core.App, householdID string, loc *time.Location, today, start,
 	items := []AgendaItem{}
 	for _, t := range tasks {
 		rule := ruleOf(t)
+		if rule.Repeat == RepeatOnce {
+			continue
+		}
 		rotation := t.GetStringSlice("rotation")
 		mode := t.GetString("assign_mode")
-		who := responsible(t, members)
+		people := responsible(t, members)
+		who := first(people)
 		day := DayIn(t.GetDateTime("due_on").Time(), loc)
 		// Each step moves at least one day, so this ends.
 		for pending := true; !day.After(end); pending = false {
@@ -339,10 +416,16 @@ func project(app core.App, householdID string, loc *time.Location, today, start,
 				in = !today.Before(start) && !today.After(end)
 			}
 			if in {
+				if mode == AssignRotation {
+					people = []string{}
+					if who != "" {
+						people = []string{who}
+					}
+				}
 				items = append(items, AgendaItem{
 					Task: t.Id, Title: t.GetString("title"), Icon: t.GetString("icon"),
 					Day: day.String(), DueOn: day.Stored(loc).Format("2006-01-02 15:04:05.000Z"),
-					AssignMode: mode, Assignee: who, Pending: pending, Overdue: overdue,
+					AssignMode: mode, Assignee: who, Assignees: people, Pending: pending, Overdue: overdue,
 				})
 			}
 			day = rule.Next(day, maxDay(day, today))

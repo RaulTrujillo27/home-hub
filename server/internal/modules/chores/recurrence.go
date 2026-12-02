@@ -67,6 +67,9 @@ const (
 	RepeatEveryDays = "every_days"
 	RepeatWeekdays  = "weekdays"
 	RepeatMonthly   = "monthly"
+	// RepeatOnce is "once, undated" (#151): no due day, never rescheduled;
+	// marking it done leaves it inactive (done) until undone.
+	RepeatOnce = "once"
 )
 
 // Weekday ids of the weekdays field, Monday first.

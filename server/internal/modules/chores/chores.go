@@ -1,6 +1,7 @@
 // Package chores is the household chores module (docs/modules/chores.md):
-// tasks that repeat (every N days, on some weekdays or monthly), assigned to
-// a fixed person, by turns or to anyone, with a history of who did what.
+// tasks that repeat (every N days, on some weekdays or monthly) or are done
+// once without a date, assigned to specific people, by turns or to anyone,
+// with a history of who did what.
 // Tasks are written through PocketBase's records API, guarded by the rules in
 // migrations.go and the hooks in hooks.go; the history is written only by the
 // module routes (done, skip, postpone, undo) and the agenda projects the next
@@ -19,6 +20,8 @@ const (
 	MaxTitle    = 60
 	MaxInterval = 365
 	MaxRotation = 20
+	// MaxPeople is the most specific people a task may have.
+	MaxPeople = 20
 	// MaxTasks is the most tasks a household may have.
 	MaxTasks = 200
 	// MaxAgendaOffset bounds how far from today an agenda may start (days).
@@ -44,7 +47,7 @@ func (Module) Register(app core.App) error {
 	app.OnRecordValidate(colTasks).BindFunc(validateTask)
 	app.OnRecordCreateRequest(colTasks).BindFunc(createTaskRequest)
 	app.OnRecordUpdateRequest(colTasks).BindFunc(updateTaskRequest)
-	// D7: whoever leaves a household leaves its rotations and fixed tasks.
+	// D7: whoever leaves a household leaves its rotations and its tasks.
 	app.OnRecordDelete("memberships").BindFunc(memberLeft)
 	app.OnServe().BindFunc(bindRoutes)
 	return registerPush(app)
