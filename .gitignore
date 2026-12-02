@@ -43,3 +43,6 @@ Thumbs.db
 !server/internal/webui/dist/
 server/internal/webui/dist/*
 !server/internal/webui/dist/.gitkeep
+
+# Assistant PoC: per-run results (model outputs) are never committed.
+deploy/assistant-poc/results/

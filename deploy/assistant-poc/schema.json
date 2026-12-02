@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "assistant_proposal",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["items", "not_understood"],
+  "properties": {
+    "items": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "anyOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "name"],
+            "properties": {
+              "kind": {"const": "shopping"},
+              "name": {"type": "string", "minLength": 1, "maxLength": 100},
+              "quantity": {"type": "number", "minimum": 0, "maximum": 1000},
+              "unit": {"type": "string", "minLength": 1, "maxLength": 20},
+              "list": {"type": "string", "minLength": 1, "maxLength": 60}
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "title"],
+            "properties": {
+              "kind": {"const": "event"},
+              "title": {"type": "string", "minLength": 1, "maxLength": 100},
+              "when": {"$ref": "#/$defs/when"},
+              "people": {"$ref": "#/$defs/people"}
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "title"],
+            "properties": {
+              "kind": {"const": "chore"},
+              "title": {"type": "string", "minLength": 1, "maxLength": 100},
+              "when": {"$ref": "#/$defs/when"},
+              "repeat": {"$ref": "#/$defs/repeat"},
+              "people": {"$ref": "#/$defs/people"}
+            }
+          }
+        ]
+      }
+    },
+    "not_understood": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {"type": "string", "minLength": 1, "maxLength": 200}
+    }
+  },
+  "$defs": {
+    "when": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "day": {"type": "string", "minLength": 1, "maxLength": 40},
+        "time": {
+          "type": "string",
+          "pattern": "^(([01]?[0-9]|2[0-3]):[0-5][0-9]|mañana|tarde|noche|mediodía)$"
+        }
+      }
+    },
+    "people": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {"type": "string", "minLength": 1, "maxLength": 60}
+    },
+    "repeat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["every"],
+      "properties": {
+        "every": {"enum": ["day", "week", "month", "year"]},
+        "interval": {"type": "integer", "minimum": 1, "maximum": 12},
+        "weekdays": {
+          "type": "array",
+          "maxItems": 7,
+          "items": {"enum": ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]}
+        }
+      }
+    }
+  }
+}
