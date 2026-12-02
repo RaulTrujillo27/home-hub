@@ -31,7 +31,12 @@ type AddItemsInput struct {
 	ListID string
 	// ActorID is the user on whose behalf the items are added.
 	ActorID string
+	// Source is the origin of the items (#160): SourceRecipe (also "", what
+	// meals sends) or SourceManual, saved exactly like an add by hand (no
+	// SourceRef, no activity event; D7 of #157). Anything else is a 400.
+	Source string
 	// SourceRef identifies the origin (e.g. the recipe id), up to 100 chars.
+	// Only with SourceRecipe.
 	SourceRef string
 	Items     []NewItem
 }
@@ -39,8 +44,8 @@ type AddItemsInput struct {
 // Service is the public API of the shopping module: the only thing other
 // modules (meals, E7) may use, after declaring "shopping" as a dependency.
 type Service interface {
-	// AddItems adds items with source "recipe" to a list of the household in
-	// one transaction and returns their ids. The actor must be a member of
+	// AddItems adds items with the given source ("recipe" by default) to a
+	// list of the household in one transaction and returns their ids. The actor must be a member of
 	// the household with the module enabled. Pass the transaction app when
 	// called inside one. Errors are *router.ApiError with a Spanish message
 	// (403 no access or module disabled, 400 invalid input) or unexpected.
@@ -155,7 +160,16 @@ func (service) AddItems(app core.App, in AddItemsInput) ([]string, error) {
 	if len(in.Items) > MaxOps {
 		return nil, apis.NewBadRequestError(fmt.Sprintf("Se pueden añadir como máximo %d productos a la vez.", MaxOps), nil)
 	}
-	if utf8.RuneCountInString(in.SourceRef) > 100 {
+	source := in.Source
+	if source == "" {
+		source = SourceRecipe
+	}
+	switch {
+	case source != SourceRecipe && source != SourceManual:
+		return nil, apis.NewBadRequestError("El origen de los productos no es válido.", nil)
+	case source == SourceManual && in.SourceRef != "":
+		return nil, apis.NewBadRequestError("Los productos añadidos a mano no llevan referencia de origen.", nil)
+	case utf8.RuneCountInString(in.SourceRef) > 100:
 		return nil, apis.NewBadRequestError("La referencia de origen es demasiado larga.", nil)
 	}
 	fields := make([]itemFields, len(in.Items))
@@ -182,7 +196,7 @@ func (service) AddItems(app core.App, in AddItemsInput) ([]string, error) {
 					return err
 				}
 			}
-			item, err := newItem(tx, "", in.HouseholdID, list.Id, actor.Id, SourceRecipe, in.SourceRef, f)
+			item, err := newItem(tx, "", in.HouseholdID, list.Id, actor.Id, source, in.SourceRef, f)
 			if err != nil {
 				return err
 			}
@@ -193,6 +207,10 @@ func (service) AddItems(app core.App, in AddItemsInput) ([]string, error) {
 				return err
 			}
 			ids = append(ids, item.Id)
+		}
+		if source == SourceManual {
+			// Like an add by hand (sync), which records no activity event.
+			return nil
 		}
 		return activity.Record(tx, in.HouseholdID, actor.Id, ID, "items_added", activity.Ref{Collection: colLists, ID: list.Id},
 			fmt.Sprintf("Ha añadido %s a «%s» desde una receta", products(len(fields)), list.GetString("name")))

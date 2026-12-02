@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pocketbase/pocketbase/core"
+
 	"github.com/raultrujillo27/home-hub/server/internal/modules"
 	"github.com/raultrujillo27/home-hub/server/internal/modules/board"
 	"github.com/raultrujillo27/home-hub/server/internal/modules/calendar"
@@ -24,12 +26,48 @@ const modulePrefix = "github.com/raultrujillo27/home-hub/server/internal/modules
 // forbiddenImports: modules reach push only through internal/core/notify.
 var forbiddenImports = []string{"github.com/SherClockHolmes/webpush-go"}
 
+// declaredDeps is what module m may import: its required and its optional
+// dependencies (#161).
+func declaredDeps(m modules.Module) []string {
+	return append(slices.Clone(m.Dependencies()), modules.OptionalDependencies(m)...)
+}
+
+// mayImport tells whether module id may import module other.
+func mayImport(deps map[string][]string, id, other string) bool {
+	return other == id || slices.Contains(deps[id], other)
+}
+
+type importer struct {
+	id       string
+	deps     []string
+	optional []string
+}
+
+func (m importer) ID() string                     { return m.id }
+func (m importer) Dependencies() []string         { return m.deps }
+func (m importer) OptionalDependencies() []string { return m.optional }
+func (importer) Register(core.App) error          { return nil }
+
+// Optional dependencies may be imported; anything undeclared may not.
+func TestMayImport(t *testing.T) {
+	deps := map[string][]string{"assistant": declaredDeps(importer{"assistant", []string{"board"}, []string{"shopping", "calendar"}})}
+	for other, want := range map[string]bool{"assistant": true, "board": true, "shopping": true, "calendar": true, "chores": false, "expenses": false} {
+		if got := mayImport(deps, "assistant", other); got != want {
+			t.Errorf("assistant imports %s: %v, want %v", other, got, want)
+		}
+	}
+	if mayImport(map[string][]string{"meals": declaredDeps(meals.Module{})}, "meals", "calendar") {
+		t.Error("meals must not import calendar")
+	}
+}
+
 // TestModuleImports: no module imports another one it does not declare as a
-// dependency (CLAUDE.md rule 4) nor the push transport (E8).
+// dependency, required or optional (CLAUDE.md rule 4), nor the push
+// transport (E8).
 func TestModuleImports(t *testing.T) {
 	deps := map[string][]string{}
 	for _, m := range []modules.Module{board.Module{}, calendar.Module{}, chores.Module{}, expenses.Module{}, meals.Module{}, shopping.Module{}} {
-		deps[m.ID()] = m.Dependencies()
+		deps[m.ID()] = declaredDeps(m)
 	}
 	entries, err := os.ReadDir(".")
 	if err != nil {
@@ -68,7 +106,7 @@ func TestModuleImports(t *testing.T) {
 				}
 				if other, ok := strings.CutPrefix(path, modulePrefix); ok {
 					other, _, _ = strings.Cut(other, "/")
-					if other != id && !slices.Contains(deps[id], other) {
+					if !mayImport(deps, id, other) {
 						t.Errorf("%s imports module %q without declaring it as a dependency", f, other)
 					}
 				}

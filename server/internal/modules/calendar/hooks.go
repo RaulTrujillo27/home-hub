@@ -293,30 +293,45 @@ func dayOfInput(t time.Time, loc *time.Location) Day {
 	return DayIn(t, loc)
 }
 
-// createEventRequest sets the authorship from the session and saves the
-// event with its "event_created" activity, without title, in the same
-// transaction, within the MaxEvents cap.
+// createEventRequest creates an event from the records API through the
+// shared create path (insertEvent), with the session user as author.
 func createEventRequest(e *core.RecordRequestEvent) error {
-	r := e.Record
 	actor := authUserID(e.Auth)
-	r.Set("created_by", actor)
-	r.Set("updated_by", actor)
 	return e.App.RunInTransaction(func(tx core.App) error {
 		e.App = tx
-		// Inside the transaction: writes are serialized, so the cap holds.
-		n, err := tx.CountRecords(colEvents, dbx.HashExp{"household": r.GetString("household")})
-		if err != nil {
-			return err
-		}
-		if n >= MaxEvents {
-			return apis.NewBadRequestError(fmt.Sprintf("Esta casa ya tiene el máximo de %d eventos.", MaxEvents), nil)
-		}
-		if err := e.Next(); err != nil {
-			return err
-		}
-		return activity.Record(tx, r.GetString("household"), actor, ID, "event_created",
-			activity.Ref{Collection: colEvents, ID: r.Id}, "Ha añadido un evento")
+		return insertEvent(tx, e.Record, actor, e.Next)
 	})
+}
+
+// insertEvent is the create path shared by the records API and the Service
+// (#158); tx must be a transaction. It sets the authorship to actor and,
+// within the MaxEvents cap, saves the event with save (which runs
+// validateEvent) and records its "event_created" activity, without title.
+// The push notice goes out from the create hook (push.go).
+func insertEvent(tx core.App, r *core.Record, actor string, save func() error) error {
+	r.Set("created_by", actor)
+	r.Set("updated_by", actor)
+	// Inside the transaction: writes are serialized, so the cap holds.
+	if err := checkEventCap(tx, r.GetString("household"), 1); err != nil {
+		return err
+	}
+	if err := save(); err != nil {
+		return err
+	}
+	return activity.Record(tx, r.GetString("household"), actor, ID, "event_created",
+		activity.Ref{Collection: colEvents, ID: r.Id}, "Ha añadido un evento")
+}
+
+// checkEventCap fails if adding n events would exceed MaxEvents.
+func checkEventCap(app core.App, household string, n int) error {
+	count, err := app.CountRecords(colEvents, dbx.HashExp{"household": household})
+	if err != nil {
+		return err
+	}
+	if int(count)+n > MaxEvents {
+		return apis.NewBadRequestError(fmt.Sprintf("Esta casa ya tiene el máximo de %d eventos.", MaxEvents), nil)
+	}
+	return nil
 }
 
 // updateEventRequest ("todos") keeps created_by, sets updated_by to the
