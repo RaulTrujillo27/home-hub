@@ -25,6 +25,16 @@ import unicodedata
 import urllib.error
 import urllib.request
 
+
+class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
+    """Never follow a redirect: the runner only talks to --base-url."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, "redirect refused", headers, fp)
+
+
+_NO_REDIRECTS = urllib.request.build_opener(_RefuseRedirects)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 # Umbrales go / no-go de #157.
@@ -422,7 +432,7 @@ def call_engine(args, system, user, schema):
                                  data=json.dumps(body).encode("utf-8"),
                                  headers={"Content-Type": "application/json"}, method="POST")
     t0 = time.perf_counter()
-    with urllib.request.urlopen(req, timeout=args.timeout) as resp:
+    with _NO_REDIRECTS.open(req, timeout=args.timeout) as resp:
         payload = json.loads(resp.read(1024 * 1024).decode("utf-8"))
     return time.perf_counter() - t0, payload
 

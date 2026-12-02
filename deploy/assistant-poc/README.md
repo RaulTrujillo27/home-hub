@@ -39,9 +39,12 @@ docker run -d --name assistant-llm --network assistant-poc \
   -m /models/<modelo>.gguf --host 0.0.0.0 --port 8080 \
   --parallel 1 --ctx-size 4096 --threads 2 --no-slots
 
-# Runner en la misma red, con este directorio montado.
-docker run --rm --network assistant-poc -v "$PWD/deploy/assistant-poc:/poc" -w /poc \
-  python:3.12-slim python run_eval.py --base-url http://assistant-llm:8080 \
+# Runner en la misma red: el kit en solo lectura y solo results/ con escritura.
+mkdir -p deploy/assistant-poc/results
+docker run --rm --network assistant-poc \
+  --read-only --cap-drop ALL --security-opt no-new-privileges \
+  -v "$PWD/deploy/assistant-poc:/poc:ro" -v "$PWD/deploy/assistant-poc/results:/poc/results" -w /poc \
+  python:3.12-slim@sha256:<digest> python -B run_eval.py --base-url http://assistant-llm:8080 \
   --label qwen3-4b-q4 --out results/qwen3-4b-q4.json --quiet
 ```
 
