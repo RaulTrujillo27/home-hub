@@ -6,11 +6,12 @@ import { Skeleton } from '../../ui/Skeleton'
 import { usePerson } from '../contract'
 import { choresErrorMessage, tasksQuery, type Task } from './api'
 import { useSetPaused } from './hooks'
-import { repeatSummary } from './repeat'
+import { peopleOf } from './people'
+import { joinList, repeatSummary } from './repeat'
 
 type Props = { householdId: string; onAdd: () => void; onEdit: (task: Task) => void; onSaid: (text: string) => void }
 
-/** Every task (paused ones too, D12) to edit, pause/resume or delete. */
+/** Every task (paused ones too, D12; not the undated ones already done, #150 D5) to edit, pause/resume or delete. */
 export function TasksView({ householdId, onAdd, onEdit, onSaid }: Props) {
   const q = useQuery(tasksQuery(householdId))
   const person = usePerson(householdId)
@@ -18,7 +19,8 @@ export function TasksView({ householdId, onAdd, onEdit, onSaid }: Props) {
   const name = (id: string) => person(id, 'Antiguo miembro').name
 
   function who(t: Task): string {
-    if (t.assign_mode === 'fixed' && t.assignee) return name(t.assignee)
+    const people = peopleOf(t)
+    if (t.assign_mode === 'fixed' && people.length) return joinList(people.map(name))
     if (t.assign_mode === 'rotation' && t.rotation.length) return `Turnos: ${t.rotation.map(name).join(', ')}`
     return 'Cualquiera'
   }

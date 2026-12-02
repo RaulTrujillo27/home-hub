@@ -20,9 +20,15 @@ export type Task = RecordModel &
     household: string
     title: string
     icon: string
+    /** Empty for an undated task (`repeat = once`). */
     due_on: string
+    /** Only for an undated task: already done (out of the lists, D5). Moved by the server. */
+    done: boolean
     assign_mode: AssignMode
+    /** Compatibility: the first of `assignees`. */
     assignee: string
+    /** Specific people (fixed), 1–20, in order. */
+    assignees: string[]
     rotation: string[]
     turn: string
     paused: boolean
@@ -36,7 +42,10 @@ export type Completion = RecordModel & {
   task_title: string
   kind: 'done' | 'skipped'
   done_by: string
+  /** Who it fell to (empty = anyone); `due_to` is the first one. */
+  due_to_people?: string[]
   due_to: string
+  /** Empty for the mark of an undated task. */
   due_on: string
   done_at: string
 }
@@ -49,14 +58,22 @@ export type AgendaItem = {
   day: string
   due_on: string
   assign_mode: AssignMode
-  /** Who it falls to; '' = anyone. */
+  /** The first of `assignees` (compatibility); '' = anyone. */
   assignee: string
+  /** Who it falls to (specific people or whose turn it is); [] = anyone. */
+  assignees?: string[]
   /** The task's pending vez (the only one that can be marked). */
   pending: boolean
   overdue: boolean
 }
 
-export type Agenda = { from: string; to: string; today: string; timezone: string; items: AgendaItem[] }
+/** A pending undated task (#150): never in `items`, never overdue. */
+export type UndatedItem = Pick<AgendaItem, 'task' | 'title' | 'icon' | 'assign_mode' | 'assignee' | 'assignees'>
+
+export type Agenda = { from: string; to: string; today: string; timezone: string; items: AgendaItem[]; undated?: UndatedItem[] }
+
+/** As a row of the agenda: no day (marking it sends no `due_on`), always pending. */
+export const undatedAsItem = (u: UndatedItem): AgendaItem => ({ ...u, day: '', due_on: '', pending: true, overdue: false })
 
 export const choresKey = (householdId: string) => moduleKey(householdId, CHORES_ID)
 export const agendaKey = (householdId: string) => moduleKey(householdId, CHORES_ID, 'agenda')
@@ -83,13 +100,13 @@ export const agendaQuery = (householdId: string) =>
     throwOnError,
   })
 
-/** Every task of the household, paused ones too (at most 200). */
+/** Every active task of the household, paused ones too (at most 200); not the undated ones already done (#150 D5). */
 export const tasksQuery = (householdId: string) =>
   queryOptions({
     queryKey: tasksKey(householdId),
     queryFn: () =>
       pb.collection('chores_tasks').getFullList<Task>({
-        filter: pb.filter('household = {:householdId}', { householdId }),
+        filter: pb.filter('household = {:householdId} && done = false', { householdId }),
         sort: 'title,id',
         requestKey: null,
       }),
@@ -154,22 +171,28 @@ export type TaskDraft = Repeat & {
   title: string
   icon: string
   assign_mode: AssignMode
-  assignee: string
+  /** Specific people (fixed); the server mirrors the first one in `assignee`. */
+  assignees: string[]
   rotation: string[]
 }
 
-/** `firstDay` (YYYY-MM-DD) is a day of the household zone; the server keeps it at 12:00 local. */
+/**
+ * `firstDay` (YYYY-MM-DD) is a day of the household zone; the server keeps it
+ * at 12:00 local. An undated task (`once`) sends no day.
+ */
 export function createTask(householdId: string, d: TaskDraft, firstDay: string) {
-  const { title, icon, repeat, interval_days, weekdays, month_day, assign_mode, assignee, rotation } = d
+  const { title, icon, repeat, interval_days, weekdays, month_day, assign_mode, assignees, rotation } = d
   return pb.collection('chores_tasks').create<Task>({
-    household: householdId, title, icon, repeat, interval_days, weekdays, month_day, due_on: firstDay, assign_mode, assignee, rotation,
+    household: householdId, title, icon, repeat, interval_days, weekdays, month_day,
+    ...(repeat === 'once' ? {} : { due_on: firstDay }),
+    assign_mode, assignees, rotation,
   })
 }
 
-/** The server recalculates the pending vez when the repetition changes; due_on and turn are its own. */
+/** The server recalculates the pending vez when the repetition changes (#150 D7 too); due_on, turn and done are its own. */
 export function updateTask(taskId: string, d: TaskDraft) {
-  const { title, icon, repeat, interval_days, weekdays, month_day, assign_mode, assignee, rotation } = d
-  return pb.collection('chores_tasks').update<Task>(taskId, { title, icon, repeat, interval_days, weekdays, month_day, assign_mode, assignee, rotation })
+  const { title, icon, repeat, interval_days, weekdays, month_day, assign_mode, assignees, rotation } = d
+  return pb.collection('chores_tasks').update<Task>(taskId, { title, icon, repeat, interval_days, weekdays, month_day, assign_mode, assignees, rotation })
 }
 
 export function setPaused(taskId: string, paused: boolean) {
@@ -186,9 +209,13 @@ export type MarkResult = { task: Task; completion: Completion }
 const taskPath = (householdId: string, taskId: string, action: string) =>
   `${base(householdId)}/tasks/${encodeURIComponent(taskId)}/${action}`
 
-/** Marks the vez `day` (YYYY-MM-DD) as done or skipped; 409 if it is no longer the pending one. */
+/**
+ * Marks the vez `day` (YYYY-MM-DD) as done or skipped; 409 if it is no longer
+ * the pending one. An undated task (`day` = '') sends no day: only "done".
+ */
 export function markTask(householdId: string, taskId: string, kind: MarkKind, day: string) {
-  return pb.send<MarkResult>(taskPath(householdId, taskId, kind), { method: 'POST', body: { due_on: day }, requestKey: null })
+  const body = day ? { due_on: day } : {}
+  return pb.send<MarkResult>(taskPath(householdId, taskId, kind), { method: 'POST', body, requestKey: null })
 }
 
 /** Moves the vez `day` to `to` (YYYY-MM-DD, household days). */
@@ -228,7 +255,7 @@ export function choresErrorMessage(err: unknown, opts: { hub?: boolean; notFound
     if (data.title) return `El título es obligatorio y admite hasta ${MAX_TITLE} caracteres.`
     if (data.icon) return 'El icono no es válido.'
     if (data.interval_days || data.weekdays || data.month_day || data.repeat) return 'Revisa cómo se repite la tarea.'
-    if (data.assignee || data.rotation || data.assign_mode) return 'Revisa a quién le toca la tarea.'
+    if (data.assignee || data.assignees || data.rotation || data.assign_mode) return 'Revisa a quién le toca la tarea.'
     if (data.due_on) return 'La primera vez no es válida.'
     return 'No se ha podido guardar. Comprueba que Tareas sigue activo e inténtalo de nuevo.'
   }

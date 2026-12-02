@@ -6,11 +6,17 @@ import { useMembership, type WidgetProps } from '../contract'
 import { agendaQuery, CHORES_ID, choresErrorMessage } from './api'
 import { ActionNotice, AgendaRow } from './AgendaParts'
 import { todayItems, useChoreActions } from './hooks'
+import { peopleOf } from './people'
+import { joinList } from './repeat'
 
 const linkCls =
   'flex min-h-11 items-center self-start rounded-xl px-3 font-semibold text-brand-700 outline-none focus-visible:ring-2 focus-visible:ring-brand-600'
 
-/** Panel card (D9): how many are left today (and overdue) and up to 3, yours first, with a direct "Hecho". */
+/**
+ * Panel card (D9): how many are left today (and overdue) and up to 3, yours
+ * first, with a direct "Hecho"; then "Y N sin fecha" with up to 3 titles
+ * (#150 D6: never counted as today's).
+ */
 export function ChoresWidget({ householdId }: WidgetProps) {
   const q = useQuery(agendaQuery(householdId))
   const { userId } = useMembership(householdId)
@@ -21,7 +27,12 @@ export function ChoresWidget({ householdId }: WidgetProps) {
   if (q.isError) return <ErrorState message={choresErrorMessage(q.error, { hub: true })} onRetry={() => void q.refetch()} />
   const items = todayItems(q.data).filter((i) => i.pending)
   const overdue = items.filter((i) => i.overdue).length
-  const mineFirst = [...items.filter((i) => i.assignee === userId), ...items.filter((i) => i.assignee !== userId)].slice(0, 3)
+  const mine = (x: Parameters<typeof peopleOf>[0]) => peopleOf(x).includes(userId)
+  const mineFirst = [...items.filter(mine), ...items.filter((i) => !mine(i))].slice(0, 3)
+  const undated = q.data.undated ?? []
+  const undatedTitles = [...undated.filter(mine), ...undated.filter((u) => !mine(u))].map((u) => u.title)
+  const shownTitles = undatedTitles.slice(0, 3)
+  const more = undatedTitles.length - shownTitles.length
 
   return (
     <div className="flex flex-col gap-2">
@@ -38,6 +49,11 @@ export function ChoresWidget({ householdId }: WidgetProps) {
             ))}
           </ul>
         </>
+      )}
+      {undated.length > 0 && (
+        <p className="break-words text-slate-700">
+          {`Y ${undated.length} sin fecha: ${joinList(more ? [...shownTitles, `${more} más`] : shownTitles)}.`}
+        </p>
       )}
       <ActionNotice actions={actions} />
       <Link {...link} className={linkCls}>Ver tareas</Link>

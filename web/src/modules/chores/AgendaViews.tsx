@@ -10,7 +10,8 @@ import { useMembership } from '../contract'
 import { agendaQuery, choresErrorMessage, tasksQuery, type Agenda, type AgendaItem, type Task } from './api'
 import { AgendaRow, TaskMenu } from './AgendaParts'
 import { addDays, relativeDay } from './days'
-import { todayItems, usePersonName, type ChoreActions } from './hooks'
+import { todayItems, undatedItems, usePersonName, type ChoreActions } from './hooks'
+import { peopleOf } from './people'
 
 export type AgendaTab = 'today' | 'week' | 'person'
 
@@ -29,7 +30,7 @@ export function AgendaSection({ householdId, tab, actions, onAdd, onEdit }: Prop
   const rowProps = { householdId, today: a.today, actions, onMenu: setMenu }
 
   // No task at all (paused ones count): invite to create the first one.
-  if (!a.items.length && tasks.isSuccess && !tasks.data.length) {
+  if (!a.items.length && !a.undated?.length && tasks.isSuccess && !tasks.data.length) {
     return (
       <EmptyState icon="🧹" title="Aún no hay tareas" action={<Button onClick={onAdd}>Crear la primera</Button>}>
         Apunta lo que hay que hacer en casa, cada cuánto y a quién le toca.
@@ -60,19 +61,31 @@ export function AgendaSection({ householdId, tab, actions, onAdd, onEdit }: Prop
 type RowProps = { householdId: string; today: string; actions: ChoreActions; onMenu: (item: AgendaItem) => void }
 const rowKey = (i: AgendaItem) => `${i.task}-${i.day}`
 
+/** Overdue and today's, then the undated ones in their own block (#150 D6). */
 function TodayList({ agenda, rowProps }: { agenda: Agenda; rowProps: RowProps }) {
   const items = todayItems(agenda)
-  if (!items.length) {
-    return (
-      <EmptyState icon="🎉" title="No hay tareas para hoy">
-        Mira la semana para ver lo que viene.
-      </EmptyState>
-    )
-  }
+  const undated = undatedItems(agenda)
   return (
-    <ul aria-label="Tareas de hoy" className="flex flex-col gap-2">
-      {items.map((i) => <AgendaRow key={rowKey(i)} item={i} {...rowProps} />)}
-    </ul>
+    <div className="flex flex-col gap-4">
+      {items.length ? (
+        <ul aria-label="Tareas de hoy" className="flex flex-col gap-2">
+          {items.map((i) => <AgendaRow key={rowKey(i)} item={i} {...rowProps} />)}
+        </ul>
+      ) : (
+        <EmptyState icon="🎉" title="No hay tareas para hoy">
+          Mira la semana para ver lo que viene.
+        </EmptyState>
+      )}
+      {undated.length > 0 && (
+        <section aria-labelledby="chores-undated" className="flex flex-col gap-2">
+          <h2 id="chores-undated" className="text-lg font-semibold">Sin fecha</h2>
+          <ul aria-label="Tareas sin fecha" className="flex flex-col gap-2">
+            {/* Only "Hecho": undated tasks are never skipped or postponed (#150 D4). */}
+            {undated.map((i) => <AgendaRow key={rowKey(i)} item={i} {...rowProps} onMenu={undefined} />)}
+          </ul>
+        </section>
+      )}
+    </div>
   )
 }
 
@@ -102,18 +115,28 @@ function WeekList({ agenda, rowProps }: { agenda: Agenda; rowProps: RowProps }) 
   )
 }
 
-/** What falls to each member this week (color and name), former members, and "Para cualquiera" apart. */
+/**
+ * What falls to each member this week (color and name), former members, and
+ * "Para cualquiera" apart. A vez of several people shows under each of them;
+ * undated tasks only as a count (#150 D6).
+ */
 function PersonList({ householdId, agenda, rowProps }: { householdId: string; agenda: Agenda; rowProps: RowProps }) {
   const { members } = useMembership(householdId)
   const personName = usePersonName(householdId)
   const ids = (members.data ?? []).map((m) => m.user)
-  const former = [...new Set(agenda.items.map((i) => i.assignee).filter((u) => u && !ids.includes(u)))]
+  const undated = agenda.undated ?? []
+  const former = [...new Set([...agenda.items, ...undated].flatMap(peopleOf).filter((u) => !ids.includes(u)))]
   const groups = [...ids, ...former, '']
+  const isFor = (user: string) => (x: { assignee: string; assignees?: string[] }) => {
+    const people = peopleOf(x)
+    return user ? people.includes(user) : !people.length
+  }
   return (
     <div className="flex flex-col gap-4">
       {groups.map((user) => {
-        const items = agenda.items.filter((i) => i.assignee === user)
-        if (!user && !items.length) return null
+        const items = agenda.items.filter(isFor(user))
+        const noDate = undated.filter(isFor(user)).length
+        if (!user && !items.length && !noDate) return null
         const who = personName(user)
         const id = `chores-person-${user || 'anyone'}`
         return (
@@ -122,6 +145,7 @@ function PersonList({ householdId, agenda, rowProps }: { householdId: string; ag
               {user ? <Avatar name={who.name} color={who.color} size="sm" /> : <span aria-hidden="true">🙌</span>}
               <span className="min-w-0 break-words">{user ? who.name : 'Para cualquiera'}</span>
               <span className="whitespace-nowrap text-sm font-normal text-slate-600">{`· ${items.length} esta semana`}</span>
+              {noDate > 0 && <span className="whitespace-nowrap text-sm font-normal text-slate-600">{`· ${noDate} sin fecha`}</span>}
             </h2>
             {items.length ? (
               <ul className="flex flex-col gap-2">

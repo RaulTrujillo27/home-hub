@@ -31,3 +31,11 @@ describe('resumen de la repetición en lenguaje natural', () => {
     expect(repeatSummary(r({ repeat: 'weekdays', weekdays: [] }))).toBe('')
   })
 })
+
+describe('una vez, sin fecha (#150)', () => {
+  it('no tiene parámetros que validar y se resume como «Una vez, sin fecha»', () => {
+    const once = r({ repeat: 'once', interval_days: 0 })
+    expect(repeatProblem(once)).toBeNull()
+    expect(repeatSummary(once)).toBe('Una vez, sin fecha')
+  })
+})
