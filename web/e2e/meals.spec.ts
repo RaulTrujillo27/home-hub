@@ -263,7 +263,9 @@ test('mandar a la compra: desmarcar un producto, ver la lista y reenviar sin dup
   await expect(boxes).toHaveCount(4)
   const onion = sheet.getByRole('checkbox', { name: /^Mandar cebolla/ })
   await expect(onion).toBeChecked()
-  await expect(sheet.getByRole('listitem').filter({ has: page.getByRole('checkbox', { name: /^Mandar cebolla/ }) })).toContainText(`Para: ${LENTILS}, ${OMELETTE}`)
+  // The note lists the recipes in menu-day order; the omelette's day (copyTo) can fall before or after today's lentils.
+  const forBoth = copyTo < today ? `Para: ${OMELETTE}, ${LENTILS}` : `Para: ${LENTILS}, ${OMELETTE}`
+  await expect(sheet.getByRole('listitem').filter({ has: page.getByRole('checkbox', { name: /^Mandar cebolla/ }) })).toContainText(forBoth)
   for (const b of await boxes.all()) await expect(b).toBeChecked()
   await sheet.getByRole('checkbox', { name: /^Mandar sal/ }).uncheck()
   await sheet.getByRole('button', { name: 'Mandar 3 productos' }).click()
