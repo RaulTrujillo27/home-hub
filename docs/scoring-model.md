@@ -42,3 +42,4 @@ Ajustes manuales del propietario sobre el scoring calculado.
 | fecha | issue | dimensión | antes → después | motivo |
 |---|---|---|---|---|
 | 2026-12-01 | #10 | prioridad | normal (score 3) → immediate | El propietario la quiere como siguiente épica («a tope»); fases #139–#142 heredan `priority:immediate`. |
+| 2026-12-02 | #157 | prioridad | low (score −1) → normal | El propietario quiere abordar ya el asistente con IA local; las fases #162–#165 heredan priority:normal. |
