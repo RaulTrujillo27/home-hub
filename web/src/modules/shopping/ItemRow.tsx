@@ -3,7 +3,7 @@ import { formatQuantity, type Item } from './model'
 
 type Props = { householdId: string; item: Item; onToggle: (item: Item) => void; onEdit: (item: Item) => void }
 
-/** One product: checkbox (≥ 44 px, named "Marcar …"), name, quantity, note, who checked it and pending state. */
+/** One product: checkbox (≥ 44 px, named "Marcar …"), name, quantity, note, who added or checked it and pending state. */
 export function ItemRow({ householdId, item, onToggle, onEdit }: Props) {
   const person = usePerson(householdId)
   const timeZone = useHousehold(householdId)?.timezone || 'UTC'
@@ -25,6 +25,9 @@ export function ItemRow({ householdId, item, onToggle, onEdit }: Props) {
           {quantity && <span className="font-normal text-slate-600"> · {quantity}</span>}
         </p>
         {item.note && <p className="break-words text-sm text-slate-600">{item.note}</p>}
+        {!item.checked && item.added_by && (
+          <p className="text-sm text-slate-600">{`Añadido por ${person(item.added_by).name}`}</p>
+        )}
         {item.checked && item.checked_at && (
           <p className="text-sm text-slate-600">
             {`Marcado por ${person(item.checked_by).name} · `}
