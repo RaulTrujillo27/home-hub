@@ -48,18 +48,31 @@ func currentTurn(rotation []string, turn string, members map[string]bool) string
 	return nextTurn(rotation, turn, members)
 }
 
-// responsible is whose the pending vez is: the fixed person while they are a
-// member, the current turn, or "" for anyone.
-func responsible(task *core.Record, members map[string]bool) string {
+// responsible is whose the pending vez is: the specific people who are
+// still members, the current turn, or nobody (empty, never nil) for anyone.
+func responsible(task *core.Record, members map[string]bool) []string {
+	out := []string{}
 	switch task.GetString("assign_mode") {
 	case AssignFixed:
-		if a := task.GetString("assignee"); members[a] {
-			return a
+		for _, u := range fixedPeople(task) {
+			if members[u] {
+				out = append(out, u)
+			}
 		}
 	case AssignRotation:
-		return currentTurn(task.GetStringSlice("rotation"), task.GetString("turn"), members)
+		if t := currentTurn(task.GetStringSlice("rotation"), task.GetString("turn"), members); t != "" {
+			out = append(out, t)
+		}
 	}
-	return ""
+	return out
+}
+
+// first is the first person of a list, "" when empty.
+func first(people []string) string {
+	if len(people) == 0 {
+		return ""
+	}
+	return people[0]
 }
 
 // memberSet is the set of user ids that are members of the household.

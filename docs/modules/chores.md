@@ -1,6 +1,6 @@
 # Tareas de la casa (`chores`)
 
-Tareas domésticas **que se repiten** (cada N días, ciertos días de la semana o un día al mes), asignadas a una persona fija, por turnos o a cualquiera, con historial de quién hizo qué y cuándo. **Sin puntos, sin marcador, sin tareas sueltas de una vez ni modo sin conexión.** Aviso push «Tareas de hoy» desde E8 (#141). Sin dependencias. Código en `server/internal/modules/chores/` (servidor) y `web/src/modules/chores/` (web). Construido en la épica #7 (E5): servidor #97, web #98, e2e y documentación #99. Decisiones D1–D13 de #7, todas según la recomendación (gate 2, 30/11/2026):
+Tareas domésticas **que se repiten** (cada N días, ciertos días de la semana o un día al mes) o **de una vez, sin fecha** (#150), asignadas a una o varias personas concretas, por turnos o a cualquiera, con historial de quién hizo qué y cuándo. **Sin puntos, sin marcador, sin tareas «una vez con fecha» ni modo sin conexión.** Aviso push «Tareas de hoy» desde E8 (#141) y aviso semanal «Tareas sin fecha» (#151). Sin dependencias. Código en `server/internal/modules/chores/` (servidor) y `web/src/modules/chores/` (web). Construido en la épica #7 (E5): servidor #97, web #98, e2e y documentación #99. Decisiones D1–D13 de #7, todas según la recomendación (gate 2, 30/11/2026):
 
 | | Decisión |
 |---|---|
@@ -18,6 +18,18 @@ Tareas domésticas **que se repiten** (cada N días, ciertos días de la semana 
 | D12 | Historial para siempre; borrar una tarea borra su historial; «Pausar» para dejarla sin perder nada. |
 | D13 | Deshacer solo la última marca de cada tarea; devuelve fecha y turno. |
 
+Tareas sin fecha y varias personas (#150; servidor #151, web #152). Decisiones D1–D7 de #150, todas según la recomendación (gate 2, 02/12/2026):
+
+| | Decisión |
+|---|---|
+| #150 D1 | Sin turnos en tareas sin fecha: personas concretas o «cualquiera». |
+| #150 D2 | Aviso semanal de las sin fecha pendientes: lunes a las 10:00 hora de la casa, con recuperación hasta las 13:00. |
+| #150 D3 | Las sin fecha no salen en el resumen diario de las 9:00. |
+| #150 D4 | Sin saltar ni posponer en tareas sin fecha. |
+| #150 D5 | Hecha: sale de las listas y del widget, sigue en el historial (se puede deshacer) y no cuenta para el máximo de 200. |
+| #150 D6 | «Hoy»: bloque «Sin fecha»; no salen en «Semana»; en «Por persona», cifra aparte; widget: «Y N sin fecha». |
+| #150 D7 | Al editar se puede cambiar de repetitiva a sin fecha (se quita la fecha) y al revés (empieza hoy). |
+
 ## Datos
 
 Las dos colecciones llevan `household` (relación obligatoria, `cascadeDelete`) e índices que empiezan por `household`.
@@ -30,20 +42,22 @@ Las dos colecciones llevan `household` (relación obligatoria, `cascadeDelete`) 
 |---|---|---|
 | `title` | texto | 1–60 caracteres (sin espacios alrededor), sin caracteres de control |
 | `icon` | texto | emoji opcional, máx. 16 caracteres |
-| `repeat` | `every_days` / `weekdays` / `monthly` | obligatorio |
+| `repeat` | `every_days` / `weekdays` / `monthly` / `once` | obligatorio; `once` = «una vez, sin fecha» |
 | `interval_days` | entero | 1–365 con `every_days`; 0 en los demás tipos |
 | `weekdays` | lista de `mon`…`sun` | al menos uno con `weekdays` (se guarda en orden de lunes a domingo); vacío en los demás |
 | `month_day` | entero | 1–31 con `monthly`; 0 en los demás |
-| `due_on` | fecha | la vez pendiente (ver «Días de la casa»). **Solo la mueve el servidor** |
-| `assign_mode` | `fixed` / `rotation` / `anyone` | obligatorio |
-| `assignee` | relación a `users` | persona fija (solo con `fixed`) |
+| `due_on` | fecha | la vez pendiente (ver «Días de la casa»); vacía con `once`. **Solo la mueve el servidor** |
+| `done` | bool | solo con `once`: ya hecha (deja de estar activa). **Solo lo mueve el servidor** (marcar / deshacer) |
+| `assign_mode` | `fixed` / `rotation` / `anyone` | obligatorio; `fixed` = «personas concretas» (una o varias) |
+| `assignees` | relación múltiple a `users`, ordenada | personas concretas, 1–20, sin repetir (solo con `fixed`) |
+| `assignee` | relación a `users` | **compatibilidad**: la primera de `assignees` (la pone el servidor). Si un cliente antiguo manda solo `assignee`, se toma como `assignees = [assignee]` |
 | `rotation` | relación múltiple a `users`, ordenada | personas de los turnos, máx. 20 (solo con `rotation`) |
 | `turn` | relación a `users` | a quién le toca ahora (solo con `rotation`). **Solo lo mueve el servidor** |
 | `paused` | bool | pausada: no sale en la agenda ni se puede marcar |
 | `created_by` / `updated_by` | relación a `users` | las pone el servidor; `created_by` es inmutable |
 | `created` / `updated` | fecha | automáticas |
 
-Como máximo **200 tareas por casa** (incluidas las pausadas): crear la 201 responde 400 «Esta casa ya tiene el máximo de 200 tareas.».
+Como máximo **200 tareas por casa** (incluidas las pausadas; sin contar las sin fecha ya hechas): crear la 201 responde 400 «Esta casa ya tiene el máximo de 200 tareas.». Deshacer una sin fecha hecha siempre se permite, aunque deje la casa por encima del máximo. Las sin fecha hechas se guardan hasta **1000 por casa**: al marcar una más se borran las hechas más antiguas (por cuándo se marcaron), con su historial; así su número no crece sin tope sin bloquear a la casa (la web no las lista para borrarlas a mano).
 
 Los parámetros que no corresponden al tipo de repetición o al modo de asignación se vacían al guardar.
 
@@ -55,13 +69,16 @@ Los parámetros que no corresponden al tipo de repetición o al modo de asignaci
 | `task_title` | texto | copia del título al marcarla |
 | `kind` | `done` / `skipped` | hecha o saltada |
 | `done_by` | relación a `users` | quién la marcó |
-| `due_to` | relación a `users` | a quién le tocaba (vacío = cualquiera) |
-| `due_on` | fecha | qué vez era |
+| `due_to_people` | relación múltiple a `users` | a quiénes les tocaba (vacío = cualquiera); las marcas anteriores a #151 se migraron desde `due_to` |
+| `due_to` | relación a `users` | **compatibilidad**: la primera de `due_to_people` |
+| `due_on` | fecha | qué vez era; vacía en la marca de una tarea sin fecha |
 | `done_at` | fecha | cuándo se marcó (UTC) |
 | `prev_due_on` / `prev_turn` | fecha / relación | estado de la tarea antes de marcar, para deshacer |
 | `created` | fecha | automática |
 
-Si se borra una cuenta, las referencias a ella se vacían (PocketBase); una tarea fija o por turnos que se queda sin personas se trata como «Cualquiera».
+Si se borra una cuenta, las referencias a ella se vacían (PocketBase); una tarea de personas concretas o por turnos que se queda sin personas se trata como «Cualquiera».
+
+**Migración** `1796947200_chores_people_undated` (#151): añade `once`, `done`, `assignees` y `due_to_people` (y `due_on` del historial pasa a opcional); las tareas `fixed` existentes pasan a `assignees = [assignee]` sin tocar su próxima vez, y el historial a `due_to_people = [due_to]`. El `down` borra las tareas sin fecha (con su historial) y las marcas sin vez de tareas que pasaron a repetitivas, y quita los campos nuevos.
 
 ## Permisos
 
@@ -69,16 +86,16 @@ Todas las reglas parten de `rules.ModuleMember("household", "chores")`: miembro 
 
 | Colección | Leer (API y realtime) | Escribir por la API de registros |
 |---|---|---|
-| `chores_tasks` | miembros | **cualquier miembro** crea, edita y borra (D4); `household` no cambia (tampoco a otra casa del mismo usuario); `created_by`, `updated_by`, `due_on` y `turn` del cuerpo se ignoran al editar |
+| `chores_tasks` | miembros | **cualquier miembro** crea, edita y borra (D4); `household` no cambia (tampoco a otra casa del mismo usuario); `created_by`, `updated_by`, `due_on`, `turn` y `done` del cuerpo se ignoran al editar (`turn` y `done` también al crear) |
 | `chores_completions` | miembros | nadie (create/update/delete `null`); solo las rutas del módulo |
 
-Hooks del modelo (en cualquier escritura): título, icono, repetición coherente con su tipo, `assignee` y personas **añadidas** a `rotation` miembros de la casa, `household` y `created_by` inmutables, `due_on` normalizado a las 12:00 locales.
+Hooks del modelo (en cualquier escritura): título, icono, repetición coherente con su tipo, personas **añadidas** a `assignees` o a `rotation` miembros de la casa (máx. 20; las repetidas se quedan una vez), `household` y `created_by` inmutables, `due_on` normalizado a las 12:00 locales (vacío con `once`), `once` nunca por turnos (#150 D1).
 
-Al **crear** por la API: `created_by`/`updated_by` = quien crea; `turn` = la primera persona de `rotation`; `due_on` opcional = primera vez (hoy por defecto). Se acepta `"YYYY-MM-DD"` (ese día de la casa) o un instante (su día en la zona de la casa, p. ej. las 12:00 locales en UTC como en `expenses`). No puede ser anterior a hoy ni de más de un año vista; con días de la semana o mensual se mueve al primer día que toque.
+Al **crear** por la API: `created_by`/`updated_by` = quien crea; `turn` = la primera persona de `rotation`; `done` = falso; con `once`, `due_on` se ignora y queda vacía; si no, `due_on` opcional = primera vez (hoy por defecto). Se acepta `"YYYY-MM-DD"` (ese día de la casa) o un instante (su día en la zona de la casa, p. ej. las 12:00 locales en UTC como en `expenses`). No puede ser anterior a hoy ni de más de un año vista; con días de la semana o mensual se mueve al primer día que toque.
 
-Al **editar**: `updated_by` = quien edita. Si cambia la repetición, el servidor recalcula la vez pendiente **desde hoy**: días de la semana y mensual, el primer día que toque desde hoy; cada N días, la vez actual acotada entre hoy y hoy + N. Si cambia `rotation` y la persona del turno ya no está en ella, el turno pasa a la primera.
+Al **editar**: `updated_by` = quien edita. Si cambia la repetición, el servidor recalcula la vez pendiente **desde hoy**: días de la semana y mensual, el primer día que toque desde hoy; cada N días, la vez actual acotada entre hoy y hoy + N. De repetitiva a `once` se quita la fecha; de `once` a repetitiva empieza el primer día que toque desde hoy y vuelve a estar pendiente aunque estuviera hecha (#150 D7). Si cambia `rotation` y la persona del turno ya no está en ella, el turno pasa a la primera.
 
-Errores (400, en español), p. ej.: «El título es obligatorio.» · «El título no puede superar 60 caracteres.» · «El icono no es válido.» · «Elige cómo se repite la tarea.» · «La repetición debe ser entre 1 y 365 días.» · «Elige al menos un día de la semana.» · «Elige el día del mes (del 1 al 31).» · «Elige a quién le toca la tarea.» · «Elige a la persona a la que le toca.» · «Elige al menos una persona para los turnos.» · «La persona elegida debe ser miembro de la casa.» · «Cada persona de los turnos debe ser miembro de la casa.» · «La primera vez no puede ser anterior a hoy.» · «La primera vez no puede ser dentro de más de un año.»
+Errores (400, en español), p. ej.: «El título es obligatorio.» · «El título no puede superar 60 caracteres.» · «El icono no es válido.» · «Elige cómo se repite la tarea.» · «La repetición debe ser entre 1 y 365 días.» · «Elige al menos un día de la semana.» · «Elige el día del mes (del 1 al 31).» · «Elige a quién le toca la tarea.» · «Elige a la persona o personas a las que les toca.» · «Elige como mucho 20 personas.» · «Elige al menos una persona para los turnos.» · «Cada persona elegida debe ser miembro de la casa.» · «Cada persona de los turnos debe ser miembro de la casa.» · «Las tareas sin fecha no pueden ir por turnos.» · «La primera vez no puede ser anterior a hoy.» · «La primera vez no puede ser dentro de más de un año.»
 
 ## Repetición (D1, D2, D3)
 
@@ -93,7 +110,7 @@ Errores (400, en español), p. ej.: «El título es obligatorio.» · «El títu
 - Con `rotation`, el turno avanza al **marcar como hecha**, a la siguiente persona **después de a quien le tocaba** (aunque la haga otro), en el orden elegido y volviendo al principio.
 - **Saltar** no cambia el turno. **Posponer** tampoco.
 - Se salta a quien ya no es miembro. Sin nadie válido, la vez es para «Cualquiera» (sin error).
-- Al **salir** alguien de la casa (o ser quitado), en la misma transacción: sale de todas las rotaciones de esa casa (si le tocaba, pasa al siguiente); sus tareas fijas pasan a «Cualquiera»; una rotación que se queda vacía pasa a «Cualquiera». Si vuelve a entrar no se reincorpora solo. (Hook del módulo sobre el borrado de `memberships`; el núcleo no cambia.)
+- Al **salir** alguien de la casa (o ser quitado), en la misma transacción: sale de todas las rotaciones de esa casa (si le tocaba, pasa al siguiente) y de todas las tareas de personas concretas; una tarea de personas concretas o una rotación que se queda vacía pasa a «Cualquiera». Si vuelve a entrar no se reincorpora solo. (Hook del módulo sobre el borrado de `memberships`; el núcleo no cambia.)
 
 ## API
 
@@ -101,13 +118,13 @@ Rutas propias bajo `/api/m/chores/households/{householdId}` (`modules.Routes`): 
 
 | Método y ruta | Cuerpo | Respuesta |
 |---|---|---|
-| `POST /tasks/{taskId}/done` | `{ "due_on": "YYYY-MM-DD" }` (la vez que se marca; también vale el `due_on` guardado) | `{ "task": <registro>, "completion": <registro> }` |
-| `POST /tasks/{taskId}/skip` | igual | igual, con `kind: "skipped"`; el turno no cambia |
+| `POST /tasks/{taskId}/done` | `{ "due_on": "YYYY-MM-DD" }` (la vez que se marca; también vale el `due_on` guardado). Tarea sin fecha: `{}` (sin `due_on`) | `{ "task": <registro>, "completion": <registro> }`. Sin fecha: la tarea queda `done: true` y la marca con `due_on` vacía |
+| `POST /tasks/{taskId}/skip` | igual (no vale para tareas sin fecha) | igual, con `kind: "skipped"`; el turno no cambia |
 | `POST /tasks/{taskId}/postpone` | `{ "due_on": "YYYY-MM-DD", "to": "YYYY-MM-DD" }` (`to` opcional: por defecto el día siguiente a la vez o a hoy, el que sea posterior) | `{ "task": <registro> }`. Sin entrada en el historial |
-| `POST /tasks/{taskId}/undo` | `{ "completion": "<id>" }` | `{ "task": <registro> }`. Borra la entrada y devuelve `due_on` y `turn` a como estaban |
+| `POST /tasks/{taskId}/undo` | `{ "completion": "<id>" }` | `{ "task": <registro> }`. Borra la entrada y devuelve `due_on` y `turn` a como estaban; en una sin fecha, `done: false` (vuelve a pendientes) |
 | `GET /agenda` | `from`, `to` (`YYYY-MM-DD`, ambos incluidos; por defecto hoy y hoy + 6; máx. 31 días; `from` entre hoy − 366 y hoy + 366 días) | `Agenda` (abajo) |
 
-Las acciones son **transaccionales**: se relee la tarea dentro de la transacción y, si `due_on` ya no es la vez pendiente (doble toque, otra persona se adelantó), **409** «Esta tarea ya estaba hecha o ha cambiado. Actualiza la lista.» sin escribir nada. Otros errores: 400 «Indica qué vez estás marcando.», «La tarea está en pausa.», «Elige un día válido.», «Elige un día entre hoy y la siguiente vez, después de la fecha prevista.» (posponer: `to` posterior a la vez, no anterior a hoy y como mucho la vez que vendría después), «Indica qué marca quieres deshacer.»; 404 «Esa marca ya no existe.»; 409 «Solo se puede deshacer la última marca de cada tarea.».
+Las acciones son **transaccionales**: se relee la tarea dentro de la transacción y, si `due_on` ya no es la vez pendiente (doble toque, otra persona se adelantó; en una sin fecha: ya hecha, o se mandó un `due_on`), **409** «Esta tarea ya estaba hecha o ha cambiado. Actualiza la lista.» sin escribir nada. Otros errores: 400 «Indica qué vez estás marcando.», «La tarea está en pausa.», «Elige un día válido.», «Elige un día entre hoy y la siguiente vez, después de la fecha prevista.» (posponer: `to` posterior a la vez, no anterior a hoy y como mucho la vez que vendría después), «Indica qué marca quieres deshacer.», «Las tareas sin fecha no se pueden saltar ni posponer.» (#150 D4); 404 «Esa marca ya no existe.»; 409 «La tarea ha cambiado desde que se marcó; ya no se puede deshacer.» (deshacer una marca sin fecha de una tarea que ahora es repetitiva, o al revés); 409 «Solo se puede deshacer la última marca de cada tarea.».
 
 `Agenda`:
 
@@ -118,10 +135,18 @@ Las acciones son **transaccionales**: se relee la tarea dentro de la transacció
     "task": "<id>", "title": "Sacar la basura", "icon": "🗑️",
     "day": "2026-11-30", "due_on": "2026-11-30 11:00:00.000Z",
     "assign_mode": "rotation", "assignee": "<userId o vacío = cualquiera>",
+    "assignees": ["<userId>", "…"],
     "pending": true, "overdue": false
+  }],
+  "undated": [{
+    "task": "<id>", "title": "Pintar los radiadores", "icon": "🖌️",
+    "assign_mode": "fixed", "assignee": "<la primera>", "assignees": ["<userId>", "…"]
   }]
 }
 ```
+
+- `assignees`: a quiénes les toca (las personas concretas que siguen en la casa, o la persona del turno); vacío = cualquiera. `assignee` es la primera (compatibilidad).
+- `undated`: las tareas sin fecha pendientes (ni hechas ni pausadas), por título, sea cual sea el periodo. Nunca salen en `items` (#150 D6).
 
 - Una entrada por vez: la pendiente (`pending: true`; `overdue: true` si su día es anterior a hoy) y las proyectadas suponiendo que cada una se hace en su día, con a quién le tocaría por turnos.
 - Una atrasada sale **una sola vez**, con su día original, si hoy está en el rango.
@@ -129,7 +154,7 @@ Las acciones son **transaccionales**: se relee la tarea dentro de la transacció
 
 Lectura de tareas e historial con la API de registros (`/api/collections/chores_tasks/records`, `/api/collections/chores_completions/records`, filtrando por `household`; el historial por `done_at` del mes en la zona de la casa). La última marca de una tarea es la de `done_at` más reciente.
 
-**Para E8 (recordatorios):** `chores.DueToday(app, householdID, now)` devuelve las veces pendientes de hoy o atrasadas de las tareas activas, con a quién le tocan.
+**Para E8 (recordatorios):** `chores.DueToday(app, householdID, now)` devuelve las veces pendientes de hoy o atrasadas de las tareas activas repetitivas, con a quiénes les tocan; `chores.PendingUndated(app, householdID)` devuelve las sin fecha pendientes.
 
 ## Actividad (D10)
 
@@ -177,9 +202,16 @@ Todo lo del módulo vive en la caché bajo su casa y la página se reinicia al c
 Aviso «Tareas de hoy» (E8, #141), tipo `chores.today`, activado por defecto (cada persona lo apaga en «Avisos»). Solo a través del núcleo `notify` (`server/internal/modules/chores/push.go`).
 
 - **Cuándo:** tarea `choresToday` del cron cada minuto. Para cada casa con el módulo activo cuya hora local esté **entre las 09:00 y las 12:00** se llama a `DueToday`; lo que no salga a las 09:00 (servidor caído) se recupera hasta las 12:00 (D6). La hora local sale de la zona de la casa y cubre los cambios de hora.
-- **Para quién y qué (D8):** un resumen por miembro con lo suyo (tarea fija o su turno), lo de «cualquiera» y lo atrasado de ambos. Quien no tiene nada no recibe aviso.
+- **Para quién y qué (D8):** un resumen por miembro con lo suyo (tareas en las que está entre las personas concretas o su turno), lo de «cualquiera» y lo atrasado de ambos. Las sin fecha nunca (#150 D3). Quien no tiene nada no recibe aviso.
 - **Idempotencia:** clave `today:<casa>:<fecha local>`: uno por persona, casa y día.
 - **Texto** (análisis §6, D10): título «Casa Pérez · Tareas de hoy»; cuerpo «Hoy te tocan 3 tareas: Fregar, Basura y 1 más (1 atrasada)» o «Hoy te toca 1 tarea: Barrer». Abre `/h/<casa>/chores`. Caduca a las 23:59 locales; `Topic` y `Tag` `chores-<casa>`.
+
+Aviso «Tareas sin fecha» (#151), tipo `chores.undated`, activado por defecto y desactivable en «Avisos».
+
+- **Cuándo (#150 D2):** tarea `choresUndated` del cron cada minuto; los **lunes entre las 10:00 y las 13:00** hora de la casa (lo que no salga a las 10:00 se recupera hasta las 13:00; cubre los cambios de hora).
+- **Para quién y qué:** por miembro, las sin fecha pendientes (`PendingUndated`: ni hechas ni pausadas) en las que está entre las personas concretas **más** todas las de «cualquiera». Quien no tiene ninguna no recibe aviso.
+- **Idempotencia:** clave `undated:<casa>:<fecha local del lunes>`: uno por persona, casa y semana.
+- **Texto:** título «Casa Pérez · Tareas sin fecha»; cuerpo «Tienes 1 tarea pendiente: Pintar los radiadores», «Tienes 2 tareas pendientes: A y B» o «Tienes 3 tareas pendientes: A, B y 1 más» (por título). Abre `/h/<casa>/chores`. Caduca el domingo a las 23:59 locales; `Topic` y `Tag` `chores-undated-<casa>`.
 
 ## Pruebas
 
@@ -190,6 +222,7 @@ Aviso «Tareas de hoy» (E8, #141), tipo `chores.today`, activado por defecto (c
 - Personas que no son miembros en `assignee`/`rotation`; validaciones; autoría; `due_on`/`turn` no modificables por el cliente; actividad sin título; salida de un miembro.
 - Repetición (tablas en Europe/Madrid y Australia/Sydney): cada N días tarde y por adelantado, días de la semana atrasada y adelantada, mensual 31 en febrero (bisiesto y no) y abril, cambios de hora de marzo y octubre, 23:59 y 00:01 locales.
 - Turnos deterministas, saltar, posponer, deshacer (solo la última), atrasadas sin acumular y doble marca (secuencial y concurrente: una sola entrada y 409).
+- #151: tareas sin fecha (alta, sin turnos, marcar/deshacer/doble marca concurrente, sin saltar ni posponer, pausadas, cambio de tipo al editar, fuera del máximo al estar hechas), varias personas (validaciones, repetitivas, agenda y `DueToday`, salida de un miembro), compatibilidad con `assignee`, migración sobre datos existentes con `down`, aislamiento (matriz con una sin fecha de personas concretas, asignar a alguien de otra casa, acciones y bloque `undated` de otra casa) y aviso semanal (Madrid y Sídney, ventana y recuperación, cambio de hora, idempotencia, preferencia apagada, módulo desactivado, pausadas y hechas fuera, sin fecha fuera del resumen diario).
 
 **Web** (`web/src/modules/chores/*.test.ts(x)`, Vitest): días y meses en la zona de la casa (distinta de la del navegador) y etiquetas; resumen y validación de la repetición; estados de carga, vacío, error (sin conexión, 403, inesperado al `ErrorBoundary`) y datos de cada vista y del widget; «Te toca a ti» / «Le toca a {nombre}»; hecho, deshacer, saltar, posponer y doble marca (409); Semana y Por persona; alta por turnos con orden, mensual 31, edición con antiguos miembros; pausar, borrar con recuento; historial con «Deshacer» solo en la última; cambio de casa.
 
@@ -197,4 +230,4 @@ Aviso «Tareas de hoy» (E8, #141), tipo `chores.today`, activado por defecto (c
 
 ## Fuera de alcance
 
-Puntos y marcador, tareas sueltas de una vez, avisos push distintos del resumen de la mañana, modo sin conexión, subtareas, fotos de «hecho», estadísticas de reparto, «cada N semanas» y «último viernes del mes».
+Puntos y marcador, tareas «una vez con fecha», que cada persona marque su parte, turnos «por parejas», avisos push distintos del resumen de la mañana y del semanal de las sin fecha, modo sin conexión, subtareas, fotos de «hecho», estadísticas de reparto, «cada N semanas» y «último viernes del mes».
