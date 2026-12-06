@@ -13,6 +13,7 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 
 	"github.com/raultrujillo27/home-hub/server/internal/modules"
+	"github.com/raultrujillo27/home-hub/server/internal/modules/assistant"
 	"github.com/raultrujillo27/home-hub/server/internal/modules/board"
 	"github.com/raultrujillo27/home-hub/server/internal/modules/calendar"
 	"github.com/raultrujillo27/home-hub/server/internal/modules/chores"
@@ -66,7 +67,7 @@ func TestMayImport(t *testing.T) {
 // transport (E8).
 func TestModuleImports(t *testing.T) {
 	deps := map[string][]string{}
-	for _, m := range []modules.Module{board.Module{}, calendar.Module{}, chores.Module{}, expenses.Module{}, meals.Module{}, shopping.Module{}} {
+	for _, m := range []modules.Module{assistant.Module{}, board.Module{}, calendar.Module{}, chores.Module{}, expenses.Module{}, meals.Module{}, shopping.Module{}} {
 		deps[m.ID()] = declaredDeps(m)
 	}
 	entries, err := os.ReadDir(".")
