@@ -1,36 +1,39 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Avatar } from '../../ui/Avatar'
 import { Button } from '../../ui/Button'
 import { Field, Select } from '../../ui/form'
 import { useMembership, usePerson } from '../contract'
 import { choresErrorMessage, marksCountQuery, MAX_ICON, MAX_TITLE, type AssignMode, type Task } from './api'
-import { localDay, relativeDay, todayIn } from './days'
+import { addDays, localDay, onceSummary, relativeDay, todayIn } from './days'
 import { moveItem, TASK_GONE, useDeleteTask, useHouseholdZone, useSaveTask } from './hooks'
 import { peopleOf } from './people'
-import { ONCE_LABEL, repeatProblem, repeatSummary, sortWeekdays, WEEKDAYS, type Repeat, type RepeatKind, type Weekday } from './repeat'
+import { repeatProblem, repeatSummary, sortWeekdays, WEEKDAYS, type Repeat, type RepeatKind, type Weekday } from './repeat'
 
 type Props = { householdId: string; task: Task | null; onDone: (said: string) => void; onCancel: () => void }
 
-type Problems = Partial<Record<'title' | 'repeat' | 'first' | 'assign', string>>
+type Problems = Partial<Record<'title' | 'repeat' | 'first' | 'day' | 'assign', string>>
 
 const REPEAT_OPTIONS: [RepeatKind, string][] = [
   ['every_days', 'Cada cierto número de días'],
   ['weekdays', 'Ciertos días de la semana'],
   ['monthly', 'Un día al mes'],
-  ['once', ONCE_LABEL],
+  ['once', 'Una vez'],
 ]
 const MODES: [AssignMode, string][] = [['fixed', 'Personas concretas'], ['rotation', 'Por turnos'], ['anyone', 'Cualquiera']]
 /** The server's limit of people per task. */
 const MAX_PEOPLE = 20
+/** The server's limit for the day of a task done once (MaxFirstDays, #173). */
+const MAX_DAYS_AHEAD = 366
 
 const chip =
   'flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl text-center border border-slate-300 bg-white px-3 font-medium text-slate-800 has-[:checked]:border-brand-600 has-[:checked]:bg-teal-50 has-[:checked]:text-brand-700 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-600'
 
 /**
- * Add (task = null) or edit a task: title, icon, repetition (D1) or "Una vez,
- * sin fecha" (#150), first day and who (D7): one or several specific people,
- * by turns (not for an undated task, #150 D1) or anyone. Errors inline.
+ * Add (task = null) or edit a task: title, icon, repetition (D1) or "Una vez"
+ * (#150) with an optional day (#173), first day and who (D7): one or several
+ * specific people, by turns (not for a task done once, #150 D1) or anyone.
+ * Errors inline.
  */
 export function TaskForm({ householdId, task, onDone, onCancel }: Props) {
   const timeZone = useHouseholdZone(householdId)
@@ -46,6 +49,9 @@ export function TaskForm({ householdId, task, onDone, onCancel }: Props) {
   const [weekdays, setWeekdays] = useState<Weekday[]>(sortWeekdays(task?.weekdays ?? []))
   const [monthDay, setMonthDay] = useState(task?.month_day ? String(task.month_day) : String(Number(today.slice(8))))
   const [firstDay, setFirstDay] = useState(today)
+  // Day of a task done once (#173): '' = undated. Sent on edit only when changed.
+  const savedOnceDay = task?.repeat === 'once' && task.due_on ? localDay(task.due_on, timeZone) : ''
+  const [onceDay, setOnceDay] = useState(savedOnceDay)
   const [chosenMode, setMode] = useState<AssignMode>(task?.assign_mode ?? 'anyone')
   // Specific people (#150): null until the user changes them.
   const [chosen, setChosen] = useState<string[] | null>(null)
@@ -62,7 +68,7 @@ export function TaskForm({ householdId, task, onDone, onCancel }: Props) {
   const turnOrder = order ?? [...taskRotation.filter(isMember), ...memberIds.filter((id) => !taskRotation.includes(id))]
   const inTurns = included ?? (taskRotation.length ? taskRotation.filter(isMember) : memberIds)
   const once = kind === 'once'
-  // Turns are not offered for an undated task: it becomes specific people (#150 D1).
+  // Turns are not offered for a task done once: it becomes specific people (#150 D1).
   const mode: AssignMode = once && chosenMode === 'rotation' ? 'fixed' : chosenMode
   const taskPeople = task?.assign_mode === 'fixed' ? peopleOf(task) : []
   const people = chosen ?? (taskPeople.some(isMember) ? taskPeople.filter(isMember) : userId ? [userId] : [])
@@ -73,12 +79,13 @@ export function TaskForm({ householdId, task, onDone, onCancel }: Props) {
     weekdays: kind === 'weekdays' ? weekdays : [],
     month_day: kind === 'monthly' ? Number(monthDay) : 0,
   }
-  const summary = repeatSummary(repeat)
+  const summary = once ? onceSummary(onceDay, today) : repeatSummary(repeat)
   // D7: whoever left is skipped; the warning tells before saving.
   const gone = members.data
     ? [...new Set([...taskPeople, ...taskRotation])].filter((id) => !isMember(id))
     : []
-  const error = save.error ? choresErrorMessage(save.error, { notFound: TASK_GONE }) : null
+  const error = save.error ? choresErrorMessage(save.error, { notFound: TASK_GONE, once }) : null
+  const dayChanged = once && onceDay !== savedOnceDay
 
   function toggleDay(day: Weekday) {
     setWeekdays(sortWeekdays(weekdays.includes(day) ? weekdays.filter((d) => d !== day) : [...weekdays, day]))
@@ -107,6 +114,9 @@ export function TaskForm({ householdId, task, onDone, onCancel }: Props) {
     const bad = repeatProblem(repeat)
     if (bad) found.repeat = bad
     if (!task && !once && (!firstDay || firstDay < today)) found.first = firstDay ? 'La primera vez no puede ser anterior a hoy.' : 'Elige la primera vez.'
+    // The day it already had is kept even if overdue; a new one must be in the server's range.
+    if (dayChanged && onceDay && onceDay < today) found.day = 'La fecha no puede ser anterior a hoy.'
+    if (dayChanged && onceDay > addDays(today, MAX_DAYS_AHEAD)) found.day = 'La fecha no puede ser dentro de más de un año.'
     if (mode === 'fixed' && !people.length) found.assign = 'Elige a la persona o personas a las que les toca.'
     if (mode === 'fixed' && people.length > MAX_PEOPLE) found.assign = `Elige como mucho ${MAX_PEOPLE} personas.`
     if (mode === 'rotation' && !rotation.length) found.assign = 'Elige al menos una persona para los turnos.'
@@ -116,7 +126,7 @@ export function TaskForm({ householdId, task, onDone, onCancel }: Props) {
       title: text, icon: icon.trim(), ...repeat,
       assign_mode: mode, assignees: mode === 'fixed' ? people : [], rotation: mode === 'rotation' ? rotation : [],
     }
-    save.mutate({ draft, firstDay }, { onSuccess: () => onDone(task ? 'Cambios guardados.' : 'Tarea creada.') })
+    save.mutate({ draft, day: once ? onceDay : firstDay, dueOn: dayChanged ? onceDay : undefined }, { onSuccess: () => onDone(task ? 'Cambios guardados.' : 'Tarea creada.') })
   }
 
   if (task && confirming) return <ConfirmDelete householdId={householdId} task={task} onBack={() => setConfirming(false)} onDone={onDone} />
@@ -151,9 +161,20 @@ export function TaskForm({ householdId, task, onDone, onCancel }: Props) {
       <p aria-live="polite" className="font-semibold text-brand-700">{summary}</p>
       {problems.repeat && <p role="alert" className="text-sm font-medium text-red-700">{problems.repeat}</p>}
 
-      <When task={task} once={once} today={today} timeZone={timeZone}>
-        <Field label="Primera vez" type="date" min={today} value={firstDay} onChange={(e) => setFirstDay(e.target.value)} error={problems.first} />
-      </When>
+      {once ? (
+        <OnceDay
+          value={onceDay}
+          onChange={setOnceDay}
+          min={today}
+          max={addDays(today, MAX_DAYS_AHEAD)}
+          dropsDate={!!task && task.repeat !== 'once'}
+          error={problems.day}
+        />
+      ) : (
+        <When task={task} today={today} timeZone={timeZone}>
+          <Field label="Primera vez" type="date" min={today} value={firstDay} onChange={(e) => setFirstDay(e.target.value)} error={problems.first} />
+        </When>
+      )}
 
       <fieldset className="flex flex-col gap-1.5">
         <legend className="mb-1.5 font-medium text-slate-800">¿A quién le toca?</legend>
@@ -216,15 +237,46 @@ export function TaskForm({ householdId, task, onDone, onCancel }: Props) {
   )
 }
 
-type WhenProps = { task: Task | null; once: boolean; today: string; timeZone: string; children: ReactNode }
+type OnceDayProps = {
+  value: string
+  onChange: (day: string) => void
+  min: string
+  max: string
+  /** Editing a repeating task: without a day, its date goes (#150 D7). */
+  dropsDate: boolean
+  error?: string
+}
 
-/** When it is done: the first day (new repeating task), the next vez (editing) or none (undated, #150 D7). */
-function When({ task, once, today, timeZone, children }: WhenProps): ReactNode {
-  const wasOnce = task?.repeat === 'once'
+/** The optional day of a task done once (#173), with a 44 px "Quitar fecha" that returns the focus to the field. */
+function OnceDay({ value, onChange, min, max, dropsDate, error }: OnceDayProps): ReactNode {
+  const id = useId()
+  const hint = value ? undefined : `Sin fecha: se hace cuando se pueda.${dropsDate ? ' Se quitará la fecha al guardar.' : ''}`
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Field id={id} label="¿Para cuándo? (opcional)" type="date" min={min} max={max} value={value} onChange={(e) => onChange(e.target.value)} hint={hint} error={error} />
+      {value && (
+        <Button
+          variant="ghost"
+          className="min-h-11 self-start"
+          onClick={() => {
+            onChange('')
+            document.getElementById(id)?.focus()
+          }}
+        >
+          Quitar fecha
+        </Button>
+      )}
+    </div>
+  )
+}
+
+type WhenProps = { task: Task | null; today: string; timeZone: string; children: ReactNode }
+
+/** When a repeating task is done: the first day (new task) or the next vez (editing; from today if it was done once, #150 D7). */
+function When({ task, today, timeZone, children }: WhenProps): ReactNode {
   let text: string
-  if (once) text = wasOnce || !task ? 'Sin fecha: se hace cuando se pueda.' : 'Sin fecha: se hace cuando se pueda. Se quitará la fecha al guardar.'
-  else if (!task) return children
-  else if (wasOnce) text = 'Empieza hoy (o el primer día que toque desde hoy).'
+  if (!task) return children
+  else if (task.repeat === 'once') text = 'Empieza hoy (o el primer día que toque desde hoy).'
   else text = `Próxima vez: ${relativeDay(localDay(task.due_on, timeZone), today)}. Si cambias la repetición, se recalcula desde hoy.`
   return <p className="text-sm text-slate-600">{text}</p>
 }

@@ -5,7 +5,8 @@ import { ErrorState } from '../../ui/ErrorState'
 import { Skeleton } from '../../ui/Skeleton'
 import { usePerson } from '../contract'
 import { choresErrorMessage, tasksQuery, type Task } from './api'
-import { useSetPaused } from './hooks'
+import { localDay, onceSummary, todayIn } from './days'
+import { useHouseholdZone, useSetPaused } from './hooks'
 import { peopleOf } from './people'
 import { joinList, repeatSummary } from './repeat'
 
@@ -17,6 +18,10 @@ export function TasksView({ householdId, onAdd, onEdit, onSaid }: Props) {
   const person = usePerson(householdId)
   const pause = useSetPaused(householdId)
   const name = (id: string) => person(id, 'Antiguo miembro').name
+  const timeZone = useHouseholdZone(householdId)
+  const today = todayIn(timeZone)
+  // A task done once says its day, or that it is overdue (#173).
+  const summary = (t: Task) => (t.repeat === 'once' ? onceSummary(t.due_on ? localDay(t.due_on, timeZone) : '', today) : repeatSummary(t))
 
   function who(t: Task): string {
     const people = peopleOf(t)
@@ -54,7 +59,7 @@ export function TasksView({ householdId, onAdd, onEdit, onSaid }: Props) {
               <span aria-hidden="true" className="text-2xl">{t.icon || '🧹'}</span>
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="break-words font-semibold text-slate-900">{t.title}</span>
-                <span className="text-sm text-slate-600">{`${repeatSummary(t)} · ${who(t)}`}</span>
+                <span className="text-sm text-slate-600">{`${summary(t)} · ${who(t)}`}</span>
                 {t.paused && <span className="text-sm font-semibold text-amber-800">En pausa</span>}
               </span>
             </button>
