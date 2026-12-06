@@ -1,7 +1,7 @@
 // Package chores is the household chores module (docs/modules/chores.md):
 // tasks that repeat (every N days, on some weekdays or monthly) or are done
-// once without a date, assigned to specific people, by turns or to anyone,
-// with a history of who did what.
+// once (with or without a date), assigned to specific people, by turns or
+// to anyone, with a history of who did what.
 // Tasks are written through PocketBase's records API, guarded by the rules in
 // migrations.go and the hooks in hooks.go (other modules create them through
 // the public Service, create.go); the history is written only by the
@@ -25,7 +25,7 @@ const (
 	MaxPeople = 20
 	// MaxTasks is the most tasks a household may have.
 	MaxTasks = 200
-	// MaxDoneUndated is how many done undated tasks (outside MaxTasks, #150
+	// MaxDoneUndated is how many done once tasks (dated or not; outside MaxTasks, #150
 	// D5) a household keeps: marking one more purges the oldest done ones,
 	// with their history.
 	MaxDoneUndated = 1000

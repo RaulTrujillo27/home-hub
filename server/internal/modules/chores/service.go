@@ -22,7 +22,12 @@ const (
 	msgStale        = "Esta tarea ya estaba hecha o ha cambiado. Actualiza la lista."
 	msgBadVez       = "Indica qué vez estás marcando."
 	msgUndatedOnly  = "Las tareas sin fecha no se pueden saltar ni posponer."
+	msgOnceNoSkip   = "Las tareas de una vez no se pueden saltar."
 )
+
+// actionPostpone is the action of Postpone for pendingTask (the others are
+// KindDone and KindSkipped).
+const actionPostpone = "postpone"
 
 // errStale is the 409 when the vez sent is no longer the pending one (double
 // tap, or someone else was faster): nothing is written.
@@ -54,11 +59,13 @@ func resolveDay(s string, loc *time.Location) (Day, bool) {
 }
 
 // pendingTask loads, inside tx, the task of the household (404 otherwise) and
-// checks that dueOn is still its pending vez (409 otherwise). An undated
-// task is pending while not done and has no vez: a dueOn sent for it means
-// the client is stale (409); it can only be marked done (D4: 400 when
-// undatedOK is false).
-func pendingTask(tx core.App, householdID, taskID, dueOn string, undatedOK bool, loc *time.Location) (*core.Record, Day, error) {
+// checks that dueOn is still its pending vez (409 otherwise) for action
+// (KindDone, KindSkipped or actionPostpone). A task done once is pending
+// while not done and is never skipped (400). An undated one has no vez: a
+// dueOn sent for it means the client is stale (409); it can only be marked
+// done (D4: 400 otherwise). A dated one (#173) has its day as its vez: no
+// dueOn means the client is stale (409).
+func pendingTask(tx core.App, householdID, taskID, dueOn, action string, loc *time.Location) (*core.Record, Day, error) {
 	task, err := findInHousehold(tx, colTasks, householdID, taskID)
 	if err != nil {
 		return nil, Day{}, err
@@ -68,15 +75,19 @@ func pendingTask(tx core.App, householdID, taskID, dueOn string, undatedOK bool,
 	}
 	dueOn = strings.TrimSpace(dueOn)
 	if task.GetString("repeat") == RepeatOnce {
+		dated := !task.GetDateTime("due_on").IsZero()
 		switch {
-		case !undatedOK:
+		case !dated && action != KindDone:
 			return nil, Day{}, apis.NewBadRequestError(msgUndatedOnly, nil)
+		case action == KindSkipped:
+			return nil, Day{}, apis.NewBadRequestError(msgOnceNoSkip, nil)
 		case task.GetBool("paused"):
 			return nil, Day{}, apis.NewBadRequestError("La tarea está en pausa.", nil)
-		case dueOn != "" || task.GetBool("done"):
+		case task.GetBool("done") || (dueOn != "") != dated:
 			return nil, Day{}, errStale()
+		case !dated:
+			return task, Day{}, nil
 		}
-		return task, Day{}, nil
 	}
 	vez, ok := resolveDay(dueOn, loc)
 	if !ok {
@@ -96,8 +107,9 @@ func pendingTask(tx core.App, householdID, taskID, dueOn string, undatedOK bool,
 // at now, in one transaction (D2, D3, D5, D6): it writes the history entry
 // (who did it, everyone it was for, which vez, the previous state for undo)
 // and schedules the next vez. Done passes the turn to the next person after
-// whose it was; skipped keeps it. An undated task (dueOn "") is only marked
-// done: it becomes inactive (done) and is not rescheduled. If dueOn is not
+// whose it was; skipped keeps it. A task done once (undated, dueOn "", or
+// dated, #173) is only marked done: it becomes inactive (done), keeps its
+// day and is not rescheduled. If dueOn is not
 // the pending vez any more, 409 and nothing changes. The caller authorizes.
 func Mark(app core.App, householdID, taskID, dueOn, kind, actorID string, now time.Time) (*MarkResult, error) {
 	res := &MarkResult{}
@@ -106,7 +118,7 @@ func Mark(app core.App, householdID, taskID, dueOn, kind, actorID string, now ti
 		if err != nil {
 			return err
 		}
-		task, due, err := pendingTask(tx, householdID, taskID, dueOn, kind == KindDone, loc)
+		task, due, err := pendingTask(tx, householdID, taskID, dueOn, kind, loc)
 		if err != nil {
 			return err
 		}
@@ -164,7 +176,9 @@ func Mark(app core.App, householdID, taskID, dueOn, kind, actorID string, now ti
 // Postpone moves the pending vez dueOn to the day to ("" = the day after the
 // vez or after today, whichever is later), keeping the person and writing no
 // history (D6). to must be after the vez, not before today and at most the
-// vez that would follow it. The caller authorizes.
+// vez that would follow it (a dated task done once, #173: at most
+// MaxFirstDays from today). An undated task cannot be postponed. The caller
+// authorizes.
 func Postpone(app core.App, householdID, taskID, dueOn, to string, now time.Time) (*core.Record, error) {
 	var out *core.Record
 	err := app.RunInTransaction(func(tx core.App) error {
@@ -172,7 +186,7 @@ func Postpone(app core.App, householdID, taskID, dueOn, to string, now time.Time
 		if err != nil {
 			return err
 		}
-		task, due, err := pendingTask(tx, householdID, taskID, dueOn, false, loc)
+		task, due, err := pendingTask(tx, householdID, taskID, dueOn, actionPostpone, loc)
 		if err != nil {
 			return err
 		}
@@ -185,8 +199,11 @@ func Postpone(app core.App, householdID, taskID, dueOn, to string, now time.Time
 				return apis.NewBadRequestError("Elige un día válido.", nil)
 			}
 		}
-		limit := ruleOf(task).Next(due, from)
-		if !target.After(due) || target.Before(today) || target.After(limit) {
+		if task.GetString("repeat") == RepeatOnce {
+			if !target.After(due) || target.Before(today) || target.After(today.AddDays(MaxFirstDays)) {
+				return apis.NewBadRequestError("Elige un día a partir de hoy, después de la fecha prevista y como mucho dentro de un año.", nil)
+			}
+		} else if limit := ruleOf(task).Next(due, from); !target.After(due) || target.Before(today) || target.After(limit) {
 			return apis.NewBadRequestError("Elige un día entre hoy y la siguiente vez, después de la fecha prevista.", nil)
 		}
 		task.Set("due_on", target.Stored(loc))
@@ -200,10 +217,10 @@ func Postpone(app core.App, householdID, taskID, dueOn, to string, now time.Time
 }
 
 // Undo removes a history entry and restores the due day and turn the task
-// had before it (D13); undoing the mark of an undated task makes it pending
-// again. Only the last entry of each task can be undone, and only while the
-// task keeps its kind, undated or repeating (409 otherwise). The caller
-// authorizes.
+// had before it (D13); undoing the mark of a task done once makes it pending
+// again, with the day it had (none if undated; #173). Only the last entry of
+// each task can be undone, and only while the task keeps its kind, done once
+// or repeating (409 otherwise). The caller authorizes.
 func Undo(app core.App, householdID, taskID, completionID string) (*core.Record, error) {
 	if strings.TrimSpace(completionID) == "" {
 		return nil, apis.NewBadRequestError("Indica qué marca quieres deshacer.", nil)
@@ -231,18 +248,20 @@ func Undo(app core.App, householdID, taskID, completionID string) (*core.Record,
 		if last.Id != c.Id {
 			return apis.NewApiError(409, "Solo se puede deshacer la última marca de cada tarea.", nil)
 		}
-		// A mark without vez is an undated one; if the task changed kind
-		// since (D7), there is nothing coherent to restore.
+		// A task done once is done only by its last mark; a mark without vez
+		// is an undated one. If the task changed kind since (D7), there is
+		// nothing coherent to restore.
 		prev := c.GetDateTime("prev_due_on")
-		if prev.IsZero() != (task.GetString("repeat") == RepeatOnce) {
+		once := task.GetString("repeat") == RepeatOnce
+		if (once && !task.GetBool("done")) || (!once && prev.IsZero()) {
 			return apis.NewApiError(409, "La tarea ha cambiado desde que se marcó; ya no se puede deshacer.", nil)
 		}
-		if !prev.IsZero() {
-			task.Set("due_on", prev)
-			task.Set("turn", c.GetString("prev_turn"))
-		} else {
-			// The mark of an undated task: it is pending again.
+		task.Set("due_on", prev)
+		if once {
+			// It is pending again, with the day it had.
 			task.Set("done", false)
+		} else {
+			task.Set("turn", c.GetString("prev_turn"))
 		}
 		if err := tx.Save(task); err != nil {
 			return err
@@ -337,6 +356,7 @@ type Agenda struct {
 }
 
 // BuildAgenda projects the veces of the household's active repeating tasks
+// and the day of its pending dated tasks done once (#173)
 // between from and to ("YYYY-MM-DD", both included, at most MaxAgendaDays;
 // from defaults to today and to to from+6). An overdue pending vez is listed
 // once (D3), when today is in the range. Paused tasks are left out (D12).
@@ -382,11 +402,11 @@ func BuildAgenda(app core.App, householdID, from, to string, now time.Time) (*Ag
 	return &Agenda{From: start.String(), To: end.String(), Today: today.String(), Timezone: loc.String(), Items: items, Undated: undated}, nil
 }
 
-// PendingUndated lists the household's undated tasks that are neither done
-// nor paused, with whose they are, by title. For the agenda and the weekly
-// notice.
+// PendingUndated lists the household's undated tasks (done once, without a
+// day) that are neither done nor paused, with whose they are, by title. For
+// the agenda and the weekly notice.
 func PendingUndated(app core.App, householdID string) ([]UndatedItem, error) {
-	tasks, err := app.FindAllRecords(colTasks, dbx.HashExp{"household": householdID, "repeat": RepeatOnce, "paused": false, "done": false})
+	tasks, err := app.FindAllRecords(colTasks, dbx.HashExp{"household": householdID, "repeat": RepeatOnce, "due_on": "", "paused": false, "done": false})
 	if err != nil {
 		return nil, err
 	}
@@ -409,8 +429,8 @@ func PendingUndated(app core.App, householdID string) ([]UndatedItem, error) {
 }
 
 // DueToday is what is due today in the household, and whose it is: the
-// pending vez of each active repeating task due today or overdue (undated
-// tasks are never due, D3). For reminders (E8).
+// pending vez of each active task with a day (repeating or dated once, #173)
+// due today or overdue (undated tasks are never due, D3). For reminders (E8).
 func DueToday(app core.App, householdID string, now time.Time) ([]AgendaItem, error) {
 	loc, err := householdLocation(app, householdID)
 	if err != nil {
@@ -424,7 +444,9 @@ func DueToday(app core.App, householdID string, now time.Time) ([]AgendaItem, er
 	return slices.DeleteFunc(items, func(it AgendaItem) bool { return !it.Pending }), nil
 }
 
-// project lists the veces in [start, end] of every active repeating task.
+// project lists the veces in [start, end] of every active repeating task and
+// the day of every pending dated task done once (#173), which has only that
+// vez (overdue once past it, like a repeating one).
 func project(app core.App, householdID string, loc *time.Location, today, start, end Day) ([]AgendaItem, error) {
 	tasks, err := app.FindAllRecords(colTasks, dbx.HashExp{"household": householdID, "paused": false})
 	if err != nil {
@@ -437,7 +459,7 @@ func project(app core.App, householdID string, loc *time.Location, today, start,
 	items := []AgendaItem{}
 	for _, t := range tasks {
 		rule := ruleOf(t)
-		if rule.Repeat == RepeatOnce {
+		if rule.Repeat == RepeatOnce && (t.GetBool("done") || t.GetDateTime("due_on").IsZero()) {
 			continue
 		}
 		rotation := t.GetStringSlice("rotation")
@@ -464,6 +486,9 @@ func project(app core.App, householdID string, loc *time.Location, today, start,
 					Day: day.String(), DueOn: day.Stored(loc).Format("2006-01-02 15:04:05.000Z"),
 					AssignMode: mode, Assignee: who, Assignees: people, Pending: pending, Overdue: overdue,
 				})
+			}
+			if rule.Repeat == RepeatOnce {
+				break
 			}
 			day = rule.Next(day, maxDay(day, today))
 			if mode == AssignRotation {

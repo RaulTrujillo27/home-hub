@@ -106,10 +106,18 @@ export function AgendaRow({ householdId, item, today, actions, showWho = true, s
   )
 }
 
-type MenuProps = { item: AgendaItem; today: string; actions: ChoreActions; onClose: () => void; onEdit?: () => void }
+type MenuProps = {
+  item: AgendaItem
+  today: string
+  actions: ChoreActions
+  onClose: () => void
+  onEdit?: () => void
+  /** A dated task done once (#173): it can be postponed but not skipped. */
+  once?: boolean
+}
 
-/** D6: posponer (mañana or a chosen day, up to the next vez: the server checks it) or saltar esta vez. */
-export function TaskMenu({ item, today, actions, onClose, onEdit }: MenuProps) {
+/** D6: posponer (mañana or a chosen day, up to the next vez: the server checks it) or saltar esta vez (not once, #173). */
+export function TaskMenu({ item, today, actions, onClose, onEdit, once = false }: MenuProps) {
   const tomorrow = postponeDefault(item, today)
   const [day, setDay] = useState(tomorrow)
   const [error, setError] = useState<string | null>(null)
@@ -140,22 +148,24 @@ export function TaskMenu({ item, today, actions, onClose, onEdit }: MenuProps) {
         </Button>
       </div>
       {error && <p role="alert" className="text-sm font-medium text-red-700">{error}</p>}
-      <Button
-        variant="secondary"
-        disabled={postpone.isPending}
-        onClick={() => {
-          actions.mark(item, 'skip')
-          onClose()
-        }}
-      >
-        Saltar esta vez
-      </Button>
+      {!once && (
+        <Button
+          variant="secondary"
+          disabled={postpone.isPending}
+          onClick={() => {
+            actions.mark(item, 'skip')
+            onClose()
+          }}
+        >
+          Saltar esta vez
+        </Button>
+      )}
       {onEdit && (
         <Button variant="secondary" onClick={onEdit}>
           Editar tarea
         </Button>
       )}
-      <p className="text-sm text-slate-600">Saltar cuenta como hecha para esta vez; la próxima le sigue tocando a la misma persona.</p>
+      {!once && <p className="text-sm text-slate-600">Saltar cuenta como hecha para esta vez; la próxima le sigue tocando a la misma persona.</p>}
     </div>
   )
 }
