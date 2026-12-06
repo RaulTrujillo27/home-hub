@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/tools/logger"
@@ -76,25 +77,36 @@ func TestTextNeverStoredNorLogged(t *testing.T) {
 		}
 	}
 
-	// Hub logs: PocketBase's request log (flushed now) and the standard log.
+	// Hub logs: PocketBase's request log and the standard log. PocketBase
+	// queues each request log from a goroutine after the response, so flush
+	// and read until every propose request is there (or give up).
 	h, ok := a.app.Logger().Handler().(*logger.BatchHandler)
 	if !ok {
 		t.Fatal("unexpected logger")
 	}
-	if err := h.WriteAll(context.WithValue(context.Background(), logger.BlockKey, true)); err != nil {
-		t.Fatal(err)
-	}
 	var rows []dbx.NullStringMap
-	if err := a.app.AuxDB().NewQuery("SELECT message, data FROM _logs").All(&rows); err != nil {
-		t.Fatal(err)
-	}
 	proposeLogs := 0
-	for _, r := range rows {
-		line := fmt.Sprint(r)
-		if strings.Contains(line, "/propose") {
-			proposeLogs++
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		if err := h.WriteAll(context.WithValue(context.Background(), logger.BlockKey, true)); err != nil {
+			t.Fatal(err)
 		}
-		if strings.Contains(line, secret) {
+		rows = nil
+		if err := a.app.AuxDB().NewQuery("SELECT message, data FROM _logs").All(&rows); err != nil {
+			t.Fatal(err)
+		}
+		proposeLogs = 0
+		for _, r := range rows {
+			if strings.Contains(fmt.Sprint(r), "/propose") {
+				proposeLogs++
+			}
+		}
+		if proposeLogs >= 6 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	for _, r := range rows {
+		if line := fmt.Sprint(r); strings.Contains(line, secret) {
 			t.Errorf("log contains the text: %s", line)
 		}
 	}
