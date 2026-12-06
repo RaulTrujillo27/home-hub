@@ -24,14 +24,17 @@ var (
 // a grammar).
 var responseFormat = mustResponseFormat()
 
+// mustResponseFormat embeds the schema verbatim. llama.cpp's grammar keeps
+// the properties in the order they are written, so the schema must not go
+// through a Go map (which would sort them alphabetically and make the model
+// decide on "people" before it has written the title).
 func mustResponseFormat() json.RawMessage {
-	var schema map[string]any
-	if err := json.Unmarshal(schemaJSON, &schema); err != nil {
-		panic("assistant: invalid embedded schema: " + err.Error())
+	if !json.Valid(schemaJSON) {
+		panic("assistant: invalid embedded schema")
 	}
 	raw, err := json.Marshal(map[string]any{
 		"type":        "json_schema",
-		"json_schema": map[string]any{"name": "assistant_proposal", "strict": true, "schema": schema},
+		"json_schema": map[string]any{"name": "assistant_proposal", "strict": true, "schema": json.RawMessage(schemaJSON)},
 	})
 	if err != nil {
 		panic("assistant: " + err.Error())
