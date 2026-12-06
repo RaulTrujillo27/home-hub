@@ -31,9 +31,9 @@ type Household struct {
 //   - event: Title, Day ("YYYY-MM-DD", household-local; "" = ask the day),
 //     Time ("HH:MM" local; "" = all day, D6), Repeat (calendar: none,
 //     daily, weekly, monthly, yearly), People (user ids; none = everyone).
-//   - chore: Title, Repeat (chores: once = undated, every_days with
+//   - chore: Title, Repeat (chores: once, dated by FirstDay or undated, every_days with
 //     IntervalDays, weekdays with Weekdays "mon".."sun", monthly with
-//     MonthDay), FirstDay ("YYYY-MM-DD" or "" = today; repeating only),
+//     MonthDay), FirstDay ("YYYY-MM-DD"; "" = today for repeating, undated for once),
 //     People (user ids: fixed to them; none = anyone).
 //
 // AskWho (proposals only) means the text named someone who is not a member
@@ -278,8 +278,9 @@ func onOrAfter(today time.Time, wd time.Weekday) time.Time {
 	return today.AddDate(0, 0, (int(wd)-int(today.Weekday())+7)%7)
 }
 
-// choreCard resolves a chore. Chores have no time nor a dated single vez:
-// a chore without a repetition is undated (once) and its day is dropped.
+// choreCard resolves a chore. Chores have no time. A chore without a
+// repetition is once: dated with the said day (first_day), undated without
+// one or when the day is beyond chores.MaxFirstDays.
 func (h Household) choreCard(t *rawChore, today time.Time) (Card, string) {
 	c := Card{Kind: KindChore, Title: t.Title, Repeat: chores.RepeatOnce}
 	c.People, c.AskWho = h.people(t.People)
@@ -291,6 +292,11 @@ func (h Household) choreCard(t *rawChore, today time.Time) (Card, string) {
 	}
 	r := t.Repeat
 	if r == nil {
+		// A single chore with a said day is dated (once + first day, today
+		// included); a day out of the chores range is left undated.
+		if !first.IsZero() {
+			c.FirstDay = dayString(first)
+		}
 		return c, ""
 	}
 	n := 1

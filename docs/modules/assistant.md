@@ -35,7 +35,7 @@ Mismo formato en la respuesta de `propose` y en el cuerpo de `confirm`. Los camp
 |---|---|
 | `shopping` | `name` (≤ 100), `quantity` (número; ausente o 0 = sin cantidad), `unit` (≤ 20), `list` (id de una lista de la casa; ausente = la predeterminada). |
 | `event` | `title` (≤ 100), `day` (`YYYY-MM-DD`, hora local de la casa; **ausente = hay que pedir el día**, `confirm` lo exige), `time` (`HH:MM` local; ausente = todo el día, D6), `repeat` (`none`, `daily`, `weekly`, `monthly`, `yearly`), `people` (ids de miembros; ausente = toda la casa). |
-| `chore` | `title` (≤ 60), `repeat` (`once` = sin fecha, `every_days` + `interval_days`, `weekdays` + `weekdays` [`mon`…`sun`], `monthly` + `month_day`), `first_day` (`YYYY-MM-DD`; ausente = hoy; solo si se repite), `people` (ids: tarea fija de esas personas; ausente = cualquiera). |
+| `chore` | `title` (≤ 60), `repeat` (`once` = una vez, con `first_day` si se dijo un día, si no sin fecha, `every_days` + `interval_days`, `weekdays` + `weekdays` [`mon`…`sun`], `monthly` + `month_day`), `first_day` (`YYYY-MM-DD`; en repetidas ausente = hoy; en `once` ausente = sin fecha; hoy…hoy+366), `people` (ids: tarea fija de esas personas; ausente = cualquiera). |
 
 `ask_who: true` (solo en `propose`): el texto nombraba a alguien que no es de la casa o es ambiguo;
 la tarjeta pregunta «¿Quién?». En `confirm` se ignora.
@@ -73,8 +73,10 @@ diaria), se quita el día si hay repetición y se fusionan elementos idénticos.
 - Lo que no encaja (p. ej. «la semana que viene» sin día) no se resuelve: la tarjeta pide el día.
 - Hora sin día: hoy, o mañana si esa hora ya pasó.
 - En eventos, «los martes» → semanal desde el próximo martes (hoy incluido); «cada día» → diario.
-- Tareas: `chores` no tiene tareas puntuales con fecha; una tarea sin repetición se propone **sin
-  fecha** (`once`) y el día dicho se descarta. Con repetición, el día dicho es `first_day`. «Cada N
+- Tareas: una tarea sin repetición con día dicho («mañana hay que tender la ropa») se propone como
+  `once` **con fecha** (`first_day` = ese día, hoy incluido); sin día dicho, `once` sin fecha. Un día
+  más allá de 366 días no cabe en `chores`: la tarea queda sin fecha. La hora se descarta. Con
+  repetición, el día dicho es `first_day`. «Cada N
   semanas» en un solo día → cada 7·N días desde ese día; en varios días, o cada N meses o cada año →
   `not_understood` (añadir a mano).
 

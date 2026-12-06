@@ -30,6 +30,7 @@ func TestConfirmCreates(t *testing.T) {
 		{"kind": "event", "title": "Cumpleaños", "day": day(t, 10), "ask_who": true},
 		{"kind": "chore", "title": "Sacar la basura", "repeat": "weekdays", "weekdays": []string{"thu"}, "people": []string{coretest.Carol}},
 		{"kind": "chore", "title": "Limpiar el horno", "repeat": "once"},
+		{"kind": "chore", "title": "Tender la ropa", "repeat": "once", "first_day": day(t, 1)},
 	}
 	status, body := a.confirm(coretest.Alice, coretest.HouseA, items)
 	if status != 200 {
@@ -40,7 +41,7 @@ func TestConfirmCreates(t *testing.T) {
 	if len(res.Created) != len(items) {
 		t.Fatalf("created = %s", body)
 	}
-	wantLinks := []string{"shopping", "shopping", "calendar", "calendar", "chores", "chores"}
+	wantLinks := []string{"shopping", "shopping", "calendar", "calendar", "chores", "chores", "chores"}
 	for i, c := range res.Created {
 		if c.Kind != items[i]["kind"] || c.Link != "/h/"+coretest.HouseA+"/"+wantLinks[i] || c.ID == "" {
 			t.Errorf("created[%d] = %+v", i, c)
@@ -66,8 +67,8 @@ func TestConfirmCreates(t *testing.T) {
 	if err != nil || task.GetString("created_by") != coretest.Alice || task.GetString("assign_mode") != "fixed" || task.GetString("repeat") != "weekdays" {
 		t.Fatalf("task = %v %v", task, err)
 	}
-	if n := a.count("activity", dbx.HashExp{"household": coretest.HouseA, "actor": coretest.Alice}); n != 4 {
-		t.Errorf("activity events = %d, want 4 (2 events, 2 tasks; manual shopping adds none)", n)
+	if n := a.count("activity", dbx.HashExp{"household": coretest.HouseA, "actor": coretest.Alice}); n != 5 {
+		t.Errorf("activity events = %d, want 5 (2 events, 3 tasks; manual shopping adds none)", n)
 	}
 	if eng.callCount() != 0 {
 		t.Fatal("confirm called the model")
@@ -128,6 +129,8 @@ func TestConfirmValidation(t *testing.T) {
 		{"duplicate person", card{"kind": "chore", "title": "Regar", "people": []string{coretest.Alice, coretest.Alice}}, "Tarjeta 2: Esa persona no es de esta casa.", `"index":1`},
 		// Checked by the chores Service, mapped to the card.
 		{"weekdays without days", card{"kind": "chore", "title": "Regar", "repeat": "weekdays"}, "Tarjeta 2: Elige al menos un día de la semana.", `"index":1`},
+		{"once first day in the past", card{"kind": "chore", "title": "Regar", "repeat": "once", "first_day": day(t, -1)}, "Tarjeta 2: La fecha no puede ser anterior a hoy.", `"index":1`},
+		{"once bad first day", card{"kind": "chore", "title": "Regar", "repeat": "once", "first_day": "mañana"}, "Tarjeta 2: La fecha no es válida.", `"index":1`},
 		{"first day in the past", card{"kind": "chore", "title": "Regar", "repeat": "every_days", "interval_days": 2, "first_day": day(t, -1)}, "Tarjeta 2: La primera vez no puede ser anterior a hoy.", `"index":1`},
 	}
 	before := a.created()

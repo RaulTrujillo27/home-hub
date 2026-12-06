@@ -184,9 +184,14 @@ func TestProposalChores(t *testing.T) {
 	}{
 		{`{"kind":"chore","title":"Limpiar el horno"}`, "hay que limpiar el horno",
 			Card{Kind: "chore", Title: "Limpiar el horno", Repeat: "once"}, ""},
-		// Chores have no dated single vez: undated, the day dropped.
+		// A single chore with a said day is dated (the time is dropped).
 		{`{"kind":"chore","title":"Tender la ropa","when":{"day":"mañana","time":"10:00"}}`, "mañana tender la ropa",
-			Card{Kind: "chore", Title: "Tender la ropa", Repeat: "once"}, ""},
+			Card{Kind: "chore", Title: "Tender la ropa", Repeat: "once", FirstDay: "2027-03-25"}, ""},
+		{`{"kind":"chore","title":"Sacar la basura","when":{"day":"hoy"}}`, "hoy hay que sacar la basura",
+			Card{Kind: "chore", Title: "Sacar la basura", Repeat: "once", FirstDay: "2027-03-24"}, ""},
+		// Beyond chores.MaxFirstDays: left undated.
+		{`{"kind":"chore","title":"Pintar","when":{"day":"2029-01-01"}}`, "pintar en 2029",
+			Card{Kind: "chore", Title: "Pintar", Repeat: "once"}, ""},
 		{`{"kind":"chore","title":"Aspirar","when":{"day":"sábados"},"people":["Pablito"]}`, "Pablito aspira los sábados",
 			Card{Kind: "chore", Title: "Aspirar", Repeat: "weekdays", Weekdays: []string{"sat"}, People: []string{"pablo"}}, ""},
 		{`{"kind":"chore","title":"Lavadora","repeat":{"every":"week","weekdays":["viernes","lunes","lunes"]},"when":{"day":"los lunes"}}`, "lavadora lunes y viernes",
