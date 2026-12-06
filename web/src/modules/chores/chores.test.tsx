@@ -748,3 +748,186 @@ describe('sin fecha y varias personas (#150)', () => {
     expect(actionCalls(send)[0]![0]).toBe('/api/m/chores/households/h1/tasks/t7/undo')
   })
 })
+
+describe('una vez con fecha opcional (#173)', () => {
+  const DATED_TASK = task('t5', 'Tender la ropa', {
+    icon: '👕', repeat: 'once', interval_days: 0, due_on: '2026-11-27 11:00:00.000Z', done: false, assign_mode: 'fixed', assignee: 'u1',
+    assignees: ['u1', 'u2'], rotation: [], turn: '',
+  })
+  const UNDATED_TASK = task('t7', 'Pintar los radiadores', {
+    icon: '🖌️', repeat: 'once', interval_days: 0, due_on: '', done: false, assign_mode: 'fixed', assignee: 'u1', assignees: ['u1'], rotation: [], turn: '',
+  })
+  const DATED_AGENDA = agenda([
+    item('t5', 'Tender la ropa', '2026-11-27', { overdue: true, assign_mode: 'fixed', assignees: ['u1', 'u2'], icon: '👕' }),
+    item('t1', 'Sacar la basura', '2026-11-30', { icon: '🗑️' }),
+  ])
+
+  async function openNew() {
+    renderApp('/h/h1/chores')
+    await screen.findByText('Sacar la basura')
+    fireEvent.click(screen.getByRole('button', { name: 'Nueva tarea' }))
+    const dialog = sheet()
+    fireEvent.change(within(dialog).getByLabelText('Título'), { target: { value: 'Tender la ropa' } })
+    fireEvent.change(within(dialog).getByLabelText('Se repite'), { target: { value: 'once' } })
+    return dialog
+  }
+
+  async function openEdit(title: string) {
+    renderApp('/h/h1/chores')
+    await screen.findByText('Sacar la basura')
+    tab('Todas las tareas')
+    fireEvent.click(await screen.findByRole('button', { name: `Editar ${title}` }))
+    return screen.getByRole('dialog', { name: 'Editar tarea' })
+  }
+
+  it('el tipo se llama «Una vez» y la fecha es opcional: sin ella no se manda due_on', async () => {
+    setup()
+    const create = vi.spyOn(pb.collection('chores_tasks'), 'create').mockResolvedValue(UNDATED_TASK as never)
+    const dialog = await openNew()
+    expect(within(dialog).getByRole('option', { name: 'Una vez' })).toBeInTheDocument()
+    const date = within(dialog).getByLabelText('¿Para cuándo? (opcional)')
+    expect(date).toHaveValue('')
+    expect(date).toHaveAttribute('type', 'date')
+    expect(within(dialog).getByText('Una vez, sin fecha', { selector: 'p' })).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar' }))
+    await waitFor(() => expect(create).toHaveBeenCalled())
+    expect(create.mock.calls[0]![0]).not.toHaveProperty('due_on')
+  })
+
+  it('alta con fecha: la resume y manda due_on con el día de la casa', async () => {
+    setup()
+    const create = vi.spyOn(pb.collection('chores_tasks'), 'create').mockResolvedValue(DATED_TASK as never)
+    const dialog = await openNew()
+    fireEvent.change(within(dialog).getByLabelText('¿Para cuándo? (opcional)'), { target: { value: '2026-12-03' } })
+    expect(within(dialog).getByText('Una vez, el jueves, 3 de diciembre', { selector: 'p' })).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar' }))
+    await waitFor(() => expect(create).toHaveBeenCalled())
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ repeat: 'once', due_on: '2026-12-03', assign_mode: 'anyone', rotation: [] }))
+    expect(await screen.findByText('Tarea creada.')).toBeInTheDocument()
+  })
+
+  it('alta con fecha fuera de rango: error en línea sin enviar', async () => {
+    setup()
+    const create = vi.spyOn(pb.collection('chores_tasks'), 'create').mockResolvedValue(DATED_TASK as never)
+    const dialog = await openNew()
+    const date = within(dialog).getByLabelText('¿Para cuándo? (opcional)')
+    fireEvent.change(date, { target: { value: '2026-11-29' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar' }))
+    expect(within(dialog).getByText('La fecha no puede ser anterior a hoy.')).toBeInTheDocument()
+    expect(date).toHaveAttribute('aria-invalid', 'true')
+    fireEvent.change(date, { target: { value: '2027-12-02' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar' }))
+    expect(within(dialog).getByText('La fecha no puede ser dentro de más de un año.')).toBeInTheDocument()
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('errores del servidor en línea: su mensaje y, si falla el campo, «La fecha no es válida.»', async () => {
+    setup()
+    const create = vi.spyOn(pb.collection('chores_tasks'), 'create')
+      .mockRejectedValueOnce(apiError(400, 'Las tareas de una vez no pueden ir por turnos.'))
+      .mockRejectedValueOnce(apiError(400, 'Failed to create record.', { due_on: { code: 'validation_invalid_date', message: 'x' } }))
+    const dialog = await openNew()
+    fireEvent.change(within(dialog).getByLabelText('¿Para cuándo? (opcional)'), { target: { value: '2026-12-03' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar' }))
+    expect(await within(dialog).findByText('Las tareas de una vez no pueden ir por turnos.')).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar' }))
+    expect(await within(dialog).findByText('La fecha no es válida.')).toBeInTheDocument()
+    expect(create).toHaveBeenCalledTimes(2)
+  })
+
+  it('editar una sin fecha poniéndole fecha manda due_on', async () => {
+    setup({ tasks: [task('t1', 'Sacar la basura'), UNDATED_TASK] })
+    const update = vi.spyOn(pb.collection('chores_tasks'), 'update').mockResolvedValue(UNDATED_TASK as never)
+    const dialog = await openEdit('Pintar los radiadores')
+    expect(within(dialog).getByLabelText('¿Para cuándo? (opcional)')).toHaveValue('')
+    fireEvent.change(within(dialog).getByLabelText('¿Para cuándo? (opcional)'), { target: { value: '2026-12-05' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar cambios' }))
+    await waitFor(() => expect(update).toHaveBeenCalledWith('t7', expect.objectContaining({ repeat: 'once', due_on: '2026-12-05' })))
+  })
+
+  it('editar una con fecha: sin tocarla no manda due_on (aunque esté atrasada) y «Quitar fecha» manda ""', async () => {
+    setup({ tasks: [task('t1', 'Sacar la basura'), DATED_TASK] })
+    const update = vi.spyOn(pb.collection('chores_tasks'), 'update').mockResolvedValue(DATED_TASK as never)
+    let dialog = await openEdit('Tender la ropa')
+    expect(within(dialog).getByLabelText('¿Para cuándo? (opcional)')).toHaveValue('2026-11-27')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar cambios' }))
+    await waitFor(() => expect(update).toHaveBeenCalled())
+    expect(update.mock.calls[0]![1]).not.toHaveProperty('due_on')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Editar Tender la ropa' }))
+    dialog = screen.getByRole('dialog', { name: 'Editar tarea' })
+    const clear = within(dialog).getByRole('button', { name: 'Quitar fecha' })
+    expect(clear.className).toContain('min-h-11')
+    fireEvent.click(clear)
+    expect(within(dialog).getByLabelText('¿Para cuándo? (opcional)')).toHaveValue('')
+    expect(within(dialog).getByText('Sin fecha: se hace cuando se pueda.')).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar cambios' }))
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2))
+    expect(update).toHaveBeenLastCalledWith('t5', expect.objectContaining({ repeat: 'once', due_on: '' }))
+  })
+
+  it('de repetitiva a una vez con fecha manda due_on', async () => {
+    setup({ tasks: [task('t1', 'Sacar la basura')] })
+    const update = vi.spyOn(pb.collection('chores_tasks'), 'update').mockResolvedValue(DATED_TASK as never)
+    const dialog = await openEdit('Sacar la basura')
+    fireEvent.change(within(dialog).getByLabelText('Se repite'), { target: { value: 'once' } })
+    fireEvent.change(within(dialog).getByLabelText('¿Para cuándo? (opcional)'), { target: { value: '2026-12-01' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar cambios' }))
+    await waitFor(() => expect(update).toHaveBeenCalledWith('t1', expect.objectContaining({ repeat: 'once', due_on: '2026-12-01' })))
+  })
+
+  it('Todas las tareas: la de una vez con fecha dice su día o que está atrasada', async () => {
+    setup({ tasks: [task('t1', 'Sacar la basura'), DATED_TASK, { ...DATED_TASK, id: 't6', title: 'Llamar al fontanero', due_on: '2026-12-02 11:00:00.000Z' }] })
+    renderApp('/h/h1/chores')
+    await screen.findByText('Sacar la basura')
+    tab('Todas las tareas')
+    const list = await screen.findByRole('list', { name: 'Todas las tareas' })
+    expect(within(list).getByText('Tender la ropa').closest('li')).toHaveTextContent('Una vez · Atrasada · desde el viernes · Anita y Luis')
+    expect(within(list).getByText('Llamar al fontanero').closest('li')).toHaveTextContent('Una vez, el miércoles, 2 de diciembre · Anita y Luis')
+  })
+
+  it('agenda: atrasada en Hoy; «Hecho» manda su día; el menú solo pospone (sin «Saltar»)', async () => {
+    const { send } = setup({ agenda: DATED_AGENDA, tasks: [...TASKS, DATED_TASK] })
+    renderApp('/h/h1/chores')
+    const rows = within(await screen.findByRole('list', { name: 'Tareas de hoy' })).getAllByRole('listitem')
+    expect(rows[0]).toHaveTextContent('Tender la ropa')
+    expect(rows[0]).toHaveTextContent('Atrasada · desde el viernes')
+    expect(screen.queryByRole('region', { name: 'Sin fecha' })).not.toBeInTheDocument()
+
+    fireEvent.click(within(rows[0]!).getByRole('button', { name: 'Más opciones: Tender la ropa' }))
+    const menu = sheet()
+    await waitFor(() => expect(within(menu).getByRole('button', { name: 'Editar tarea' })).toBeInTheDocument())
+    expect(within(menu).queryByRole('button', { name: 'Saltar esta vez' })).not.toBeInTheDocument()
+    expect(within(menu).queryByText(/Saltar cuenta como hecha/)).not.toBeInTheDocument()
+    expect(within(menu).getByRole('button', { name: 'Posponer a mañana' })).toBeInTheDocument()
+    fireEvent.click(within(menu).getByRole('button', { name: 'Posponer a mañana' }))
+    await waitFor(() => expect(actionCalls(send)).toHaveLength(1))
+    expect(actionCalls(send)[0]).toEqual(['/api/m/chores/households/h1/tasks/t5/postpone', expect.objectContaining({ body: { due_on: '2026-11-27', to: '2026-12-01' } })])
+
+    fireEvent.click(within(rows[0]!).getByRole('button', { name: 'Hecho: Tender la ropa' }))
+    await waitFor(() => expect(actionCalls(send)).toHaveLength(2))
+    expect(actionCalls(send)[1]).toEqual(['/api/m/chores/households/h1/tasks/t5/done', expect.objectContaining({ body: { due_on: '2026-11-27' } })])
+  })
+
+  it('agenda: un error al posponer una de una vez se ve en el menú', async () => {
+    setup({
+      agenda: DATED_AGENDA, tasks: [...TASKS, DATED_TASK],
+      action: () => {
+        throw apiError(400, 'Elige un día a partir de hoy, después de la fecha prevista y como mucho dentro de un año.')
+      },
+    })
+    renderApp('/h/h1/chores')
+    const rows = within(await screen.findByRole('list', { name: 'Tareas de hoy' })).getAllByRole('listitem')
+    fireEvent.click(within(rows[0]!).getByRole('button', { name: 'Más opciones: Tender la ropa' }))
+    fireEvent.click(within(sheet()).getByRole('button', { name: 'Posponer a mañana' }))
+    expect(await within(sheet()).findByRole('alert')).toHaveTextContent('Elige un día a partir de hoy, después de la fecha prevista y como mucho dentro de un año.')
+  })
+
+  it('widget: la de una vez con fecha de hoy cuenta para hoy', async () => {
+    setup({ agenda: agenda([item('t5', 'Tender la ropa', '2026-11-30', { assign_mode: 'fixed', assignees: ['u1'] })]) })
+    renderApp('/h/h1')
+    expect(await screen.findByText('Queda 1 para hoy.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Hecho: Tender la ropa' })).toBeInTheDocument()
+  })
+})

@@ -20,9 +20,9 @@ export type Task = RecordModel &
     household: string
     title: string
     icon: string
-    /** Empty for an undated task (`repeat = once`). */
+    /** The pending vez; for a task done once (`repeat = once`) its day or empty (undated, #173). */
     due_on: string
-    /** Only for an undated task: already done (out of the lists, D5). Moved by the server. */
+    /** Only for a task done once: already done (out of the lists, D5). Moved by the server. */
     done: boolean
     assign_mode: AssignMode
     /** Compatibility: the first of `assignees`. */
@@ -177,22 +177,31 @@ export type TaskDraft = Repeat & {
 }
 
 /**
- * `firstDay` (YYYY-MM-DD) is a day of the household zone; the server keeps it
- * at 12:00 local. An undated task (`once`) sends no day.
+ * `day` (YYYY-MM-DD) is a day of the household zone; the server keeps it at
+ * 12:00 local. It is the first vez of a repeating task, or the day of a task
+ * done once (#173), which sends none when it is undated ('').
  */
-export function createTask(householdId: string, d: TaskDraft, firstDay: string) {
+export function createTask(householdId: string, d: TaskDraft, day: string) {
   const { title, icon, repeat, interval_days, weekdays, month_day, assign_mode, assignees, rotation } = d
   return pb.collection('chores_tasks').create<Task>({
     household: householdId, title, icon, repeat, interval_days, weekdays, month_day,
-    ...(repeat === 'once' ? {} : { due_on: firstDay }),
+    ...(repeat === 'once' && !day ? {} : { due_on: day }),
     assign_mode, assignees, rotation,
   })
 }
 
-/** The server recalculates the pending vez when the repetition changes (#150 D7 too); due_on, turn and done are its own. */
-export function updateTask(taskId: string, d: TaskDraft) {
+/**
+ * The server recalculates the pending vez when the repetition changes (#150
+ * D7 too); turn and done are its own. `dueOn` only for a task done once whose
+ * day the form changed (#173): a YYYY-MM-DD, or '' to remove it; undefined
+ * keeps it.
+ */
+export function updateTask(taskId: string, d: TaskDraft, dueOn?: string) {
   const { title, icon, repeat, interval_days, weekdays, month_day, assign_mode, assignees, rotation } = d
-  return pb.collection('chores_tasks').update<Task>(taskId, { title, icon, repeat, interval_days, weekdays, month_day, assign_mode, assignees, rotation })
+  return pb.collection('chores_tasks').update<Task>(taskId, {
+    title, icon, repeat, interval_days, weekdays, month_day, assign_mode, assignees, rotation,
+    ...(repeat === 'once' && dueOn !== undefined ? { due_on: dueOn } : {}),
+  })
 }
 
 export function setPaused(taskId: string, paused: boolean) {
@@ -240,9 +249,10 @@ const PB_GENERIC = /^(Failed to|Something went wrong|An error occurred|The reque
  * Spanish text for an expected chores error, or null (unexpected →
  * ErrorBoundary). The records API answers 404 both for "gone" and "not
  * allowed" (`notFound` tells which thing); our hooks and /api/m routes
- * answer in Spanish.
+ * answer in Spanish. `once`: the task being saved is done once (#173), so
+ * its due_on is "la fecha", not "la primera vez".
  */
-export function choresErrorMessage(err: unknown, opts: { hub?: boolean; notFound?: string } = {}): string | null {
+export function choresErrorMessage(err: unknown, opts: { hub?: boolean; notFound?: string; once?: boolean } = {}): string | null {
   if (!(err instanceof ClientResponseError)) return null
   if (err.status === 403) return ACCESS_LOST
   if (err.status === 404 && opts.notFound) return opts.notFound
@@ -256,7 +266,7 @@ export function choresErrorMessage(err: unknown, opts: { hub?: boolean; notFound
     if (data.icon) return 'El icono no es válido.'
     if (data.interval_days || data.weekdays || data.month_day || data.repeat) return 'Revisa cómo se repite la tarea.'
     if (data.assignee || data.assignees || data.rotation || data.assign_mode) return 'Revisa a quién le toca la tarea.'
-    if (data.due_on) return 'La primera vez no es válida.'
+    if (data.due_on) return opts.once ? 'La fecha no es válida.' : 'La primera vez no es válida.'
     return 'No se ha podido guardar. Comprueba que Tareas sigue activo e inténtalo de nuevo.'
   }
   return expectedMessage(err)

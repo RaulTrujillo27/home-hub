@@ -51,6 +51,7 @@ export function AgendaSection({ householdId, tab, actions, onAdd, onEdit }: Prop
             actions={actions}
             onClose={() => setMenu(null)}
             onEdit={menuTask ? () => { setMenu(null); onEdit(menuTask) } : undefined}
+            once={menuTask?.repeat === 'once'}
           />
         </Sheet>
       )}

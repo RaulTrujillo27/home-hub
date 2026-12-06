@@ -93,15 +93,14 @@ func (ag agendaFull) hasDated(task string) bool {
 	return false
 }
 
-// A: "una vez, sin fecha": no date (whatever the client sends), no repeat
-// parameters, not by turns (D1).
+// A: "una vez, sin fecha": no date unless the client sends one (#173), no
+// repeat parameters, not by turns (D1).
 func TestUndatedCreate(t *testing.T) {
 	w := choresWorld(t, true)
 	a := newAPI(t, w)
 	r := a.create(coretest.Alice, map[string]any{
 		"repeat": "once", "interval_days": 3, "weekdays": []string{"mon"}, "month_day": 5,
-		"due_on": today(t).AddDays(3).String(), "done": true,
-		"assign_mode": "fixed", "assignees": []string{coretest.Carol, coretest.Alice},
+		"done": true, "assign_mode": "fixed", "assignees": []string{coretest.Carol, coretest.Alice},
 	})
 	if r.Repeat != "once" || r.DueOn != "" || r.Done || r.Interval != 0 || len(r.Weekdays) != 0 || r.MonthDay != 0 {
 		t.Fatalf("undated task: %+v", r)
@@ -113,7 +112,7 @@ func TestUndatedCreate(t *testing.T) {
 	status, out := a.do(http.MethodPost, tasksURL, coretest.Alice, newTask(map[string]any{
 		"repeat": "once", "assign_mode": "rotation", "rotation": []string{coretest.Alice, coretest.Carol},
 	}))
-	if status != 400 || !strings.Contains(out, "Las tareas sin fecha no pueden ir por turnos") {
+	if status != 400 || !strings.Contains(out, "Las tareas de una vez no pueden ir por turnos") {
 		t.Fatalf("once by turns: %d %s", status, out)
 	}
 	status, out = a.do(http.MethodPatch, tasksURL+"/"+taskRotA, coretest.Alice, map[string]any{"repeat": "once"})
@@ -121,9 +120,9 @@ func TestUndatedCreate(t *testing.T) {
 		t.Fatalf("rotation to once: %d %s", status, out)
 	}
 	// "done" from the client is ignored on edit too.
-	status, out = a.do(http.MethodPatch, tasksURL+"/"+r.ID, coretest.Alice, map[string]any{"done": true, "due_on": today(t).String()})
+	status, out = a.do(http.MethodPatch, tasksURL+"/"+r.ID, coretest.Alice, map[string]any{"done": true})
 	if got, _ := a.task(r.ID); status != 200 || got.GetBool("done") || !got.GetDateTime("due_on").IsZero() {
-		t.Fatalf("client set done/due_on: %d %s", status, out)
+		t.Fatalf("client set done: %d %s", status, out)
 	}
 	// Anyone works too.
 	if r := a.create(coretest.Carol, map[string]any{"repeat": "once", "assign_mode": "anyone"}); r.AssignMode != "anyone" || len(r.Assignees) != 0 {

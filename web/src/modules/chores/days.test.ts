@@ -1,4 +1,4 @@
-import { addDays, currentMonth, dayLabel, localDay, monthLabel, monthRange, overdueLabel, relativeDay, shiftMonth, todayIn } from './days'
+import { addDays, currentMonth, dayLabel, localDay, monthLabel, monthRange, onceSummary, overdueLabel, relativeDay, shiftMonth, todayIn } from './days'
 
 describe('días en la zona horaria de la casa', () => {
   it('hoy y el mes actual se calculan en la zona de la casa, no la del navegador', () => {
@@ -41,5 +41,15 @@ describe('días en la zona horaria de la casa', () => {
     expect(overdueLabel('2026-11-29', '2026-11-30')).toBe('Atrasada · desde ayer')
     expect(overdueLabel('2026-11-26', '2026-11-30')).toBe('Atrasada · desde el jueves')
     expect(overdueLabel('2026-11-12', '2026-11-30')).toBe('Atrasada · desde el 12 de noviembre')
+  })
+})
+
+describe('onceSummary (#173)', () => {
+  it('sin fecha, hoy, mañana, otro día y atrasada', () => {
+    expect(onceSummary('', '2026-11-30')).toBe('Una vez, sin fecha')
+    expect(onceSummary('2026-11-30', '2026-11-30')).toBe('Una vez, hoy')
+    expect(onceSummary('2026-12-01', '2026-11-30')).toBe('Una vez, mañana')
+    expect(onceSummary('2026-12-02', '2026-11-30')).toBe('Una vez, el miércoles, 2 de diciembre')
+    expect(onceSummary('2026-11-29', '2026-11-30')).toBe('Una vez · Atrasada · desde ayer')
   })
 })

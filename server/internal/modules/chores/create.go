@@ -22,19 +22,21 @@ type NewTask struct {
 	Title string
 	Icon  string
 	// Repeat is RepeatEveryDays (IntervalDays), RepeatWeekdays (Weekdays:
-	// "mon".."sun"), RepeatMonthly (MonthDay) or RepeatOnce (undated).
+	// "mon".."sun"), RepeatMonthly (MonthDay) or RepeatOnce (done once,
+	// dated by FirstDay or undated).
 	Repeat       string
 	IntervalDays int
 	Weekdays     []string
 	MonthDay     int
 	// AssignMode is AssignFixed (People: one or more specific people),
-	// AssignRotation (People: the turns, in order; not for undated tasks) or
+	// AssignRotation (People: the turns, in order; not for RepeatOnce) or
 	// AssignAnyone (no People). People are user ids of members.
 	AssignMode string
 	People     []string
-	// FirstDay ("YYYY-MM-DD", household-local; "" = today) is the first vez
-	// of a repeating task, moved to the first matching day. Not for undated
-	// tasks.
+	// FirstDay ("YYYY-MM-DD", household-local, from today to MaxFirstDays
+	// ahead) is the first vez of a repeating task ("" = today), moved to the
+	// first matching day; for RepeatOnce it is the day of the task ("" =
+	// undated, #173).
 	FirstDay string
 }
 
@@ -163,9 +165,6 @@ func taskRecord(c *core.Collection, household string, t NewTask) (*core.Record, 
 		}
 	}
 	if t.FirstDay != "" {
-		if t.Repeat == RepeatOnce {
-			return nil, "Una tarea sin fecha no tiene primer día."
-		}
 		d, ok := ParseDay(t.FirstDay)
 		if !ok {
 			return nil, "La fecha no es válida."

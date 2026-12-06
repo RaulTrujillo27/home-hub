@@ -14,6 +14,7 @@ import (
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tools/types"
 
 	"github.com/raultrujillo27/home-hub/server/internal/core/activity"
 )
@@ -24,8 +25,8 @@ import (
 // anyone or a rotation without people becomes "anyone"; the turn is always
 // someone of the rotation; assignee mirrors the first person), people who
 // are members when they are set or added, and a due day normalized to 12:00
-// local (none for an undated task, which is never by turns). household and
-// created_by never change.
+// local (optional for a task done once, which is never by turns; #173).
+// household and created_by never change.
 func validateTask(e *core.RecordEvent) error {
 	r := e.Record
 	var orig *core.Record
@@ -55,7 +56,7 @@ func validateTask(e *core.RecordEvent) error {
 	}
 	once := r.GetString("repeat") == RepeatOnce
 	if once && r.GetString("assign_mode") == AssignRotation {
-		return apis.NewBadRequestError("Las tareas sin fecha no pueden ir por turnos.", nil)
+		return apis.NewBadRequestError("Las tareas de una vez no pueden ir por turnos.", nil)
 	}
 	applyLegacyAssignee(r, orig)
 	if len(r.GetStringSlice("assignees")) > MaxPeople {
@@ -68,12 +69,13 @@ func validateTask(e *core.RecordEvent) error {
 		return err
 	}
 
-	if once {
-		r.Set("due_on", "")
+	due := r.GetDateTime("due_on")
+	if once && due.IsZero() {
 		return e.Next()
 	}
-	r.Set("done", false)
-	due := r.GetDateTime("due_on")
+	if !once {
+		r.Set("done", false)
+	}
 	if due.IsZero() || orig == nil || !orig.GetDateTime("due_on").Equal(due) {
 		loc, err := householdLocation(e.App, household)
 		if err != nil {
@@ -302,8 +304,8 @@ func createTaskRequest(e *core.RecordRequestEvent) error {
 // turn and done sent by the client, checks that specific people or turns say
 // who, and resolves the first vez (today by default; a "YYYY-MM-DD" is a
 // household-local day; never in the past nor more than a year ahead; moved to
-// the first matching day of a calendar repetition; an undated task has none,
-// whatever the client sends).
+// the first matching day of a calendar repetition). A task done once has the
+// day sent, in the same range, or none (#173).
 func prepareNewTask(app core.App, r *core.Record, actor string) error {
 	r.Set("created_by", actor)
 	r.Set("updated_by", actor)
@@ -314,7 +316,19 @@ func prepareNewTask(app core.App, r *core.Record, actor string) error {
 		return err
 	}
 	if r.GetString("repeat") == RepeatOnce {
-		r.Set("due_on", "")
+		if r.GetDateTime("due_on").IsZero() {
+			r.Set("due_on", "")
+			return nil
+		}
+		loc, err := householdLocation(app, r.GetString("household"))
+		if err != nil {
+			return err
+		}
+		d, err := onceDay(r.GetDateTime("due_on").Time(), loc)
+		if err != nil {
+			return err
+		}
+		r.Set("due_on", d.Stored(loc))
 		return nil
 	}
 	return setFirstVez(app, r)
@@ -371,13 +385,36 @@ func setFirstVez(app core.App, r *core.Record) error {
 	return nil
 }
 
+// onceDay is the household-local day sent for a task done once (#173): from
+// today to MaxFirstDays ahead.
+func onceDay(t time.Time, loc *time.Location) (Day, error) {
+	today := DayIn(time.Now(), loc)
+	d := dayOfInput(t, loc)
+	if d.Before(today) {
+		return Day{}, apis.NewBadRequestError("La fecha no puede ser anterior a hoy.", nil)
+	}
+	if d.After(today.AddDays(MaxFirstDays)) {
+		return Day{}, apis.NewBadRequestError("La fecha no puede ser dentro de más de un año.", nil)
+	}
+	return d, nil
+}
+
 // updateTaskRequest keeps created_by, sets updated_by to the caller, ignores
-// due_on, turn and done from the body and, when the repetition changes,
-// recalculates the pending vez from today (D7: undated -> repeating starts
-// on the first day from today; repeating -> undated drops the date).
+// turn and done from the body and, when the repetition changes, recalculates
+// the pending vez from today (D7: once -> repeating starts on the first day
+// from today). due_on from the body is ignored for a repeating task; a task
+// done once (#173) takes it when sent ("" removes the day; a new day must be
+// in onceDay's range, the current one is kept even if overdue) and otherwise
+// keeps its day, except repeating -> once, which drops it.
 func updateTaskRequest(e *core.RecordRequestEvent) error {
 	r := e.Record
 	orig := r.Original()
+	sent := r.GetDateTime("due_on")
+	info, err := e.RequestInfo()
+	if err != nil {
+		return err
+	}
+	_, dueSent := info.Body["due_on"]
 	r.Set("created_by", orig.GetString("created_by"))
 	r.Set("updated_by", authUserID(e.Auth))
 	r.Set("turn", orig.GetString("turn"))
@@ -388,7 +425,11 @@ func updateTaskRequest(e *core.RecordRequestEvent) error {
 		return err
 	}
 	rule, before := ruleOf(r), ruleOf(orig)
-	if !rule.equal(before) && rule.Repeat != RepeatOnce {
+	if rule.Repeat == RepeatOnce {
+		if err := setOnceDue(e.App, r, orig, before.Repeat == RepeatOnce, dueSent, sent); err != nil {
+			return err
+		}
+	} else if !rule.equal(before) {
 		loc, err := householdLocation(e.App, r.GetString("household"))
 		if err != nil {
 			return err
@@ -401,6 +442,31 @@ func updateTaskRequest(e *core.RecordRequestEvent) error {
 		r.Set("due_on", next.Stored(loc))
 	}
 	return e.Next()
+}
+
+// setOnceDue sets the day of a task done once on edit (see updateTaskRequest).
+func setOnceDue(app core.App, r, orig *core.Record, wasOnce, dueSent bool, sent types.DateTime) error {
+	current := orig.GetDateTime("due_on")
+	switch {
+	case !dueSent && wasOnce:
+		return nil
+	case !dueSent || sent.IsZero():
+		r.Set("due_on", "")
+		return nil
+	}
+	loc, err := householdLocation(app, r.GetString("household"))
+	if err != nil {
+		return err
+	}
+	if wasOnce && !current.IsZero() && dayOfInput(sent.Time(), loc) == DayIn(current.Time(), loc) {
+		return nil
+	}
+	d, err := onceDay(sent.Time(), loc)
+	if err != nil {
+		return err
+	}
+	r.Set("due_on", d.Stored(loc))
+	return nil
 }
 
 // ruleOf reads the repetition of a task, only the parameters of its type.

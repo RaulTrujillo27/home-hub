@@ -1,6 +1,6 @@
 // How a task repeats (D1), in words. The server computes every date; this
 // only describes the choice and checks it before sending, with the server's
-// own messages. `once` is a one-off task without a date (#150).
+// own messages. `once` is a one-off task, undated (#150) or with a day (#173).
 
 export type RepeatKind = 'every_days' | 'weekdays' | 'monthly' | 'once'
 export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun'

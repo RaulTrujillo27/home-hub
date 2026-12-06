@@ -138,3 +138,14 @@ export function overdueLabel(day: string, today: string): string {
   if (diff > 1 && diff < 7) return `Atrasada · desde el ${fmt({ weekday: 'long' }).format(atNoon(day))}`
   return `Atrasada · desde el ${fmt({ day: 'numeric', month: 'long' }).format(atNoon(day))}`
 }
+
+/**
+ * A task done once (#173): "Una vez, sin fecha", "Una vez, hoy", "Una vez,
+ * el miércoles, 2 de diciembre" or "Una vez · Atrasada · desde ayer".
+ */
+export function onceSummary(day: string, today: string): string {
+  if (!day) return 'Una vez, sin fecha'
+  if (day < today) return `Una vez · ${overdueLabel(day, today)}`
+  const rel = relativeDay(day, today)
+  return ['Hoy', 'Mañana'].includes(rel) ? `Una vez, ${rel.toLowerCase()}` : `Una vez, el ${rel}`
+}

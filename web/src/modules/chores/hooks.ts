@@ -121,8 +121,9 @@ export type ChoreActions = ReturnType<typeof useChoreActions>
 export function useSaveTask(householdId: string, task: Task | null) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ draft, firstDay }: { draft: TaskDraft; firstDay: string }) =>
-      task ? updateTask(task.id, draft) : createTask(householdId, draft, firstDay),
+    // `day`: first vez or day of a task done once when creating; `dueOn`: the changed day of a task done once when editing (#173).
+    mutationFn: ({ draft, day, dueOn }: { draft: TaskDraft; day: string; dueOn?: string }) =>
+      task ? updateTask(task.id, draft, dueOn) : createTask(householdId, draft, day),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: choresKey(householdId) })
       // Creating a task records "task_created" in the activity feed (D10).

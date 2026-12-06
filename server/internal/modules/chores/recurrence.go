@@ -67,8 +67,8 @@ const (
 	RepeatEveryDays = "every_days"
 	RepeatWeekdays  = "weekdays"
 	RepeatMonthly   = "monthly"
-	// RepeatOnce is "once, undated" (#151): no due day, never rescheduled;
-	// marking it done leaves it inactive (done) until undone.
+	// RepeatOnce is "once" (#151): with an optional due day (#173), never
+	// rescheduled; marking it done leaves it inactive (done) until undone.
 	RepeatOnce = "once"
 )
 
