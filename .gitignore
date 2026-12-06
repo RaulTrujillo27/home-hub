@@ -46,3 +46,6 @@ server/internal/webui/dist/*
 
 # Assistant PoC: per-run results (model outputs) are never committed.
 deploy/assistant-poc/results/
+# Assistant eval runner: per-run results (model outputs) are never committed.
+server/cmd/assistant-eval/results/
+results/assistant-eval*.json
