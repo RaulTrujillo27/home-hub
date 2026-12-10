@@ -93,6 +93,28 @@ miembros de la casa activa.
 
 **Listas**: nombre exacto o prefijo único entre las de la casa; si no, la predeterminada.
 
+## Web (fase 2, #164)
+
+- Pantalla `/h/:householdId/assistant`: caja «¿Qué hay que apuntar?» (máximo 500 caracteres) con
+  ejemplos de los destinos activos; «Proponer» muestra «Pensando…» con el tiempo transcurrido y
+  «Cancelar» (aborta la petición y el servidor cancela la inferencia; salir de la pantalla también).
+- Tarjetas por destino con «Corregir» (nombre, cantidad y unidad; día, hora, repetición y personas;
+  repetición, días y primera vez de una tarea) y «Quitar». Si el texto pedía una lista, la tarjeta
+  permite volver a la principal. «Guardar todo» se desactiva sin tarjetas; antes de llamar a
+  `confirm` se piden en la tarjeta el día que falta y los datos vacíos. Un 400/403 de `confirm` con
+  `data.index` se muestra en esa tarjeta; los errores inesperados van al `ErrorBoundary`.
+- Estados: inicial, pensando, nada entendido, ocupado y tiempo agotado (con «Reintentar»), no
+  disponible (por `/status` o un 503; con enlaces para apuntarlo a mano y «Volver a comprobar»),
+  sin módulos destino activos, sin conexión (no envía nada; el texto se queda), propuesta y
+  guardado (con enlaces a cada módulo). Los cambios se anuncian en una región `aria-live`.
+- Widget del panel «Apunta algo…»: pasa la frase a la pantalla **en memoria del módulo** (ni en la
+  URL ni en `history.state`, que el navegador puede guardar en disco). La frase y las tarjetas solo
+  viven en el estado de React: nunca en `localStorage`, IndexedDB ni la caché del service worker
+  (que no toca `/api`).
+- Sin lista de listas de la compra en la API, la tarjeta no ofrece elegir otra lista por nombre.
+- e2e (`web/e2e/assistant.spec.ts`) con un motor falso determinista que arranca
+  `web/e2e/launch.mjs` (`HUB_ASSISTANT_URL`).
+
 ## Configuración
 
 `HUB_ASSISTANT_URL` (vacía = no disponible; solo `http://`, sin credenciales ni ruta; se valida al

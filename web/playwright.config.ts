@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test'
-import { ADMIN_EMAIL, HUB_ADDR, MAILPIT_ADDR, MAILPIT_URL, SMTP_ADDR, WEB_URL } from './e2e/support/env'
+import { ADMIN_EMAIL, ASSISTANT_ADDR, HUB_ADDR, MAILPIT_ADDR, MAILPIT_URL, SMTP_ADDR, WEB_URL } from './e2e/support/env'
 
 const [smtpHost, smtpPort] = SMTP_ADDR.split(':')
 
@@ -29,6 +29,7 @@ export default defineConfig({
       // Explicit values override anything in the shell: never a real SMTP account.
       env: {
         E2E_HUB_ADDR: HUB_ADDR,
+        E2E_ASSISTANT_ADDR: ASSISTANT_ADDR,
         HUB_PUBLIC_URL: WEB_URL,
         HUB_ADMIN_EMAIL: ADMIN_EMAIL,
         HUB_ADMIN_NAME: 'Admin e2e',
