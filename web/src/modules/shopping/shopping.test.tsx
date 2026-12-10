@@ -237,6 +237,46 @@ describe('pantalla de la lista', () => {
     expect(screen.getByRole('dialog', { name: 'Editar producto' })).toBeInTheDocument()
   })
 
+  it('«Más detalles» (plegado por defecto) permite añadir con cantidad, unidad, categoría y nota', async () => {
+    const server = setup().seed(serverItem('Pan'))
+    renderApp('/h/h1/shopping')
+    await ready('Pan')
+
+    const toggle = screen.getByRole('button', { name: 'Más detalles' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByLabelText('Cantidad')).not.toBeInTheDocument()
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+
+    fireEvent.change(screen.getByLabelText('Cantidad'), { target: { value: '1,5' } })
+    fireEvent.change(screen.getByLabelText('Unidad'), { target: { value: 'kg' } })
+    fireEvent.change(screen.getByLabelText('Categoría'), { target: { value: 'dairy_eggs' } })
+    fireEvent.change(screen.getByLabelText('Nota'), { target: { value: 'sin lactosa' } })
+    add('Queso')
+    await ready('Queso')
+    expect(row('Queso')).toHaveTextContent('1,5 kg')
+    expect(row('Queso')).toHaveTextContent('sin lactosa')
+    expect(await screen.findByRole('heading', { name: 'Lácteos y huevos' })).toBeInTheDocument()
+    // After adding, the details are cleared and the next product starts clean.
+    expect(addInput()).toHaveValue('')
+    expect(screen.getByLabelText('Cantidad')).toHaveValue('')
+    expect(screen.getByLabelText('Nota')).toHaveValue('')
+    await screen.findByText('Todo guardado')
+    const created = [...server.items.values()].find((i) => i.name === 'Queso')
+    expect(created).toMatchObject({ quantity: 1.5, unit: 'kg', category: 'dairy_eggs', note: 'sin lactosa' })
+  })
+
+  it('«Más detalles»: una cantidad inválida se avisa en línea y no se añade', async () => {
+    setup().seed(serverItem('Pan'))
+    renderApp('/h/h1/shopping')
+    await ready('Pan')
+    fireEvent.click(screen.getByRole('button', { name: 'Más detalles' }))
+    fireEvent.change(screen.getByLabelText('Cantidad'), { target: { value: 'abc' } })
+    add('Queso')
+    expect(screen.getByRole('alert')).toHaveTextContent('La cantidad debe ser un número')
+    expect(screen.queryByRole('checkbox', { name: 'Marcar Queso' })).not.toBeInTheDocument()
+  })
+
   it('«Vaciar marcados» pide confirmación y solo afecta a la lista actual', async () => {
     const server = setup()
     server.lists.push(list(OTHER_LIST_ID, 'Farmacia'))
