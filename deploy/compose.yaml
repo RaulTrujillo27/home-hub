@@ -9,6 +9,10 @@
 # El hub no publica ningún puerto en la IP pública: el tráfico de Internet
 # solo llega por Funnel (conexión saliente de tailscale). El puerto 8090 se
 # publica únicamente en el loopback de la VM, para la consola o un túnel SSH.
+#
+# Asistente (opcional, perfil "assistant"): COMPOSE_PROFILES=assistant en
+# .env enciende el motor assistant-llm y da al hub su URL. Sin esa línea, el
+# motor no existe y el asistente sale «no disponible». Ver deploy/README.md.
 name: hub
 
 x-logging: &logging
@@ -33,6 +37,13 @@ services:
       # Se pueden cambiar en .env. La actualización nocturna va 30 min después.
       HUB_BACKUP_CRON: "${HUB_BACKUP_CRON:-30 1 * * *}"
       HUB_BACKUP_MAX_KEEP: "${HUB_BACKUP_MAX_KEEP:-14}"
+      # Con el perfil "assistant" activo (COMPOSE_PROFILES en .env), la URL
+      # del motor en la red interna; sin él, vacía (asistente no disponible).
+      # HUB_ASSISTANT_URL en .env, si se pone, manda sobre esto.
+      HUB_ASSISTANT_URL: "${HUB_ASSISTANT_URL:-${COMPOSE_PROFILES:+http://assistant-llm:8080}}"
+    networks:
+      - default
+      - assistant
     ports:
       - "127.0.0.1:8090:8090"
     volumes:
@@ -84,6 +95,71 @@ services:
       retries: 3
     logging: *logging
 
+  # Motor del asistente (llama.cpp server). Solo con el perfil "assistant".
+  # Imagen fijada por digest (multiarquitectura, b12921): la actualización
+  # nocturna no la toca; cambiar de versión del motor o de modelo = PR.
+  assistant-llm:
+    profiles: [assistant]
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:7749304db2a3d77d469eaebd7c7d094a54e132ad3e060955531bca4cdcba0373
+    restart: unless-stopped
+    # Sin root: solo lee el modelo (ficheros 0644 que deja fetch-model.sh).
+    user: "65534:65534"
+    # Modelo descargado por fetch-model.sh al volumen assistant_models (fuera
+    # de la imagen, del repo y de la copia de seguridad). Una inferencia a la
+    # vez, contexto 4096, 2 hilos. Sin --verbose (no escribe el texto de las
+    # peticiones en los logs), sin /slots, sin /metrics ni interfaz web.
+    command:
+      - -m
+      - /models/${ASSISTANT_MODEL_FILE:-Qwen3-4B-Instruct-2507-Q4_K_M.gguf}
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --parallel
+      - "1"
+      - --ctx-size
+      - "4096"
+      - --threads
+      - "2"
+      - --no-slots
+      - --no-webui
+    # Solo en la red interna, sin salida a Internet y sin puertos publicados:
+    # únicamente el hub llega a él (http://assistant-llm:8080).
+    networks:
+      - assistant
+    volumes:
+      - assistant_models:/models:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Modelo ~3,1 GB en memoria; si falta memoria, cae antes el motor que el
+    # hub (oom_score_adj alto) y, si el hub necesita CPU, gana (cpu_shares
+    # 128 frente a 1024 por defecto).
+    mem_limit: 5g
+    memswap_limit: 5g
+    cpu_shares: 128
+    oom_score_adj: 800
+    pids_limit: 256
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 180s
+      retries: 3
+    logging: *logging
+
+networks:
+  # Red solo entre el hub y el motor: internal = sin salida a Internet.
+  # Existe aunque el perfil esté apagado (no hay nada más en ella).
+  assistant:
+    internal: true
+
 volumes:
   pb_data:
   tailscale_state:
+  # Modelos del asistente; no forma parte de la copia (solo se copia pb_data).
+  assistant_models:

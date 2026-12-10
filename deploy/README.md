@@ -22,15 +22,16 @@ graph LR
 | Fichero | Para qué |
 |---|---|
 | `Dockerfile` | Imagen multi-arquitectura (`linux/arm64` + `linux/amd64`), sin shell, usuario sin privilegios, web embebida y comprobación de salud con el propio binario. |
-| `compose.yaml` | Producción: `hub` + `tailscale`. El hub solo publica `127.0.0.1:8090` (consola de la VM), nunca en la IP pública. |
+| `compose.yaml` | Producción: `hub` + `tailscale`, y el motor del asistente `assistant-llm` en el perfil opcional `assistant`. El hub solo publica `127.0.0.1:8090` (consola de la VM), nunca en la IP pública. |
 | `tailscale/serve.json` | Funnel declarado en fichero: HTTPS 443 → `http://hub:8090`. |
 | `tailscale.env.example` | Plantilla de `/opt/hub/tailscale.env` con `TS_AUTHKEY`: solo la lee el contenedor `tailscale` y se borra tras el primer arranque. |
 | `cloud-init.yaml` | Script de inicialización de la VM (se pega al crearla). |
 | `vm/` | `install.sh` (coloca todo en `/opt/hub`), servicio `hub`, temporizador y `update.sh`. |
-| `scripts/` | Comprobaciones que ejecuta la CI (compose e imagen). |
+| `scripts/` | Comprobaciones que ejecuta la CI (compose e imagen) y `fetch-model.sh` (modelo del asistente). |
+| `assistant-poc/` | Prueba de concepto del asistente (fase 0, #162); no se usa en producción. |
 | `compose.dev.yaml` | Solo desarrollo (Mailpit). |
 
-En la VM: `/opt/hub/{compose.yaml, .env, tailscale/serve.json, update.sh}` y una copia del repo en `/opt/hub-src`.
+En la VM: `/opt/hub/{compose.yaml, .env, tailscale/serve.json, update.sh, fetch-model.sh}` y una copia del repo en `/opt/hub-src`.
 
 ## Guías para el propietario (pasos manuales)
 
@@ -89,6 +90,42 @@ Cuando termines A–F, dile a Claude "plantilla rellenada".
 3. `sudo systemctl restart hub` y comprobar en «Mi perfil → Avisos» que se puede activar. `smoke-test.sh` falla si la clave privada aparece en los logs.
 4. **Rotar las claves** invalida todas las suscripciones: los envíos devuelven error, el servidor las borra y cada persona tiene que volver a pulsar «Activar en este dispositivo». Solo rotar si la clave privada se ha filtrado.
 
+### I. Asistente (IA local, opcional; lo hace Claude por SSH)
+Un modelo abierto (Qwen3-4B-Instruct-2507, Apache 2.0) corre en la propia VM con llama.cpp server: 0 €, sin API externa y sin que el texto salga de la máquina. Va **apagado por defecto** (perfil `assistant` de `compose.yaml`); apagado, el asistente sale «no disponible» y el resto de la app no cambia. Detalle del módulo: [`docs/modules/assistant.md`](../docs/modules/assistant.md).
+
+Cómo va aislado (lo comprueba la CI en `scripts/check-compose.sh`):
+- Contenedor `assistant-llm` solo en la red Docker `hub_assistant`, **interna** (sin salida a Internet), que comparte únicamente con el hub (`http://assistant-llm:8080`); sin puertos publicados. Tailscale no la ve.
+- Imagen `ghcr.io/ggml-org/llama.cpp:server` fijada por digest; sin root, sistema de ficheros de solo lectura, sin capacidades, `no-new-privileges`.
+- `mem_limit` 5 GB (usa ~3,1 GB); `cpu_shares` 128 frente a 1024 del hub (si el hub necesita CPU, gana); `oom_score_adj` 800 (si falta memoria, cae antes el motor). Una inferencia a la vez.
+- Sin `--verbose` (los logs no llevan el texto de las peticiones), sin `/slots`, `/metrics` ni interfaz web; logs rotados como el resto.
+- El modelo está en su propio volumen (`hub_assistant_models`, solo lectura en el motor): no va en la imagen, ni en el repo, ni en la copia de seguridad (que solo copia `pb_data`).
+- La actualización nocturna (`update.sh`) solo toca el hub. Cambiar la versión del motor o el modelo = PR.
+
+**Encender** (unos 5 min; con la versión de la app que trae el asistente ya instalada):
+1. Ficheros de `deploy/` al día: `sudo git -C /opt/hub-src pull && sudo sh /opt/hub-src/deploy/vm/install.sh`.
+2. Modelo en su volumen, con revisión fijada y SHA-256 comprobado (~2,5 GB):
+   - `sudo /opt/hub/fetch-model.sh` lo descarga de Hugging Face;
+   - o, si ya está en la VM, `sudo /opt/hub/fetch-model.sh --from <ruta del .gguf>` lo copia sin descargar (también comprueba el SHA-256; si no cuadra, no lo usa).
+   Si el modelo ya está en el volumen con el SHA-256 correcto, el script no hace nada.
+3. Encender: `echo 'COMPOSE_PROFILES=assistant' | sudo tee -a /opt/hub/.env >/dev/null` y `cd /opt/hub && sudo docker compose up -d`. El hub se reinicia (unos segundos) para recibir `HUB_ASSISTANT_URL`.
+4. Comprobar: `sudo docker compose ps` (`assistant-llm` en `healthy` en 1–3 min, lo que tarda en cargar el modelo) y `docker stats --no-stream`. En la app, el owner activa el módulo «Asistente» en la casa.
+
+Desde entonces arranca solo tras un reinicio de la VM (servicio `hub` y `restart: unless-stopped`).
+
+**Apagar:**
+- Un rato: `cd /opt/hub && sudo docker compose stop assistant-llm` (vuelve a arrancar si se reinicia la VM o se ejecuta `docker compose up -d`). El asistente sale «no disponible».
+- Del todo: quitar la línea `COMPOSE_PROFILES=assistant` de `/opt/hub/.env`, `sudo docker compose --profile assistant rm -sf assistant-llm` y `sudo docker compose up -d` (el hub se reinicia sin la URL). El modelo se queda en su volumen; para liberar el disco: `sudo docker volume rm hub_assistant_models`.
+
+**Cambiar de modelo o de versión del motor** (siempre por PR):
+1. La PR cambia el modelo en los tres sitios (`compose.yaml`, `scripts/fetch-model.sh` y los comentarios de `.env.example`: repositorio, revisión = commit de Hugging Face, fichero y SHA-256; la CI comprueba que coinciden) o el digest de la imagen, y adjunta la evaluación (`server/cmd/assistant-eval/README.md`) con los umbrales de #157.
+2. Tras el merge, en la VM: paso 1 de «Encender», `sudo /opt/hub/fetch-model.sh` y `cd /opt/hub && sudo docker compose up -d`.
+3. Borrar el modelo anterior: `sudo sh -c 'ls -la $(docker volume inspect -f "{{ .Mountpoint }}" hub_assistant_models)'` y `sudo rm` del `.gguf` viejo.
+
+**Si la máquina va justa** (la app tarda, UptimeRobot avisa, `free -h` sin memoria disponible o `docker stats` con el motor cerca de 5 GB):
+1. Apagar el motor un rato (arriba): el resto de la app vuelve a ir como antes y nada se pierde.
+2. Mirar quién come qué: `docker stats --no-stream` y `journalctl -k | grep -i oom` (si el kernel mató algo, debería ser el motor).
+3. Opciones, por orden: un modelo más pequeño (p. ej. SmolLM3-3B, ~2,5 GB; PR con evaluación), o ampliar la VM gratis a 4 OCPU / 24 GB (D3 de #157: obliga a reiniciar y depende de que haya hueco en la región). Bajar `mem_limit` por debajo de lo que ocupa el modelo no sirve: el motor no arrancaría.
+
 ## Operación diaria
 
 Todos los comandos, en la VM y desde `/opt/hub` (`cd /opt/hub`):
@@ -102,6 +139,7 @@ Todos los comandos, en la VM y desde `/opt/hub` (`cd /opt/hub`):
 | Última actualización nocturna | `journalctl -u hub-update --since yesterday` |
 | Versión en marcha | `docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.version" }}' $(docker compose ps -q hub)` |
 | Cambios en `deploy/` del repo | `sudo git -C /opt/hub-src pull && sudo sh /opt/hub-src/deploy/vm/install.sh` |
+| Asistente: estado y memoria | `docker compose ps assistant-llm` y `docker stats --no-stream` (encender/apagar: guía I) |
 
 Los logs de Docker rotan solos (3 ficheros de 10 MB por contenedor).
 
@@ -142,3 +180,4 @@ Cualquier VPS con Ubuntu 24.04 (arm64 o amd64, unos 4–5 €/mes): crear la VM 
 - IP real del cliente: la IP más a la derecha de `X-Forwarded-For`, que pone Tailscale (`HUB_TRUSTED_PROXY_HEADER`); un cliente que falsifica la cabecera solo se limita a sí mismo.
 - Panel y API de superusuarios: solo red privada o consola.
 - Contenedor `hub`: sin shell, usuario sin privilegios, sistema de ficheros de solo lectura salvo `pb_data` y `/tmp`, sin capacidades.
+- Motor del asistente (si está encendido): red interna sin Internet compartida solo con el hub, sin puertos, sin root, solo lectura, sin capacidades, memoria limitada y prioridad por debajo del hub; nunca registra el texto de las peticiones (guía I).

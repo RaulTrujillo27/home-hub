@@ -14,6 +14,7 @@ install -d -m 0750 "$dst" "$dst/tailscale"
 install -m 0644 "$src/compose.yaml" "$dst/compose.yaml"
 install -m 0644 "$src/tailscale/serve.json" "$dst/tailscale/serve.json"
 install -m 0755 "$src/vm/update.sh" "$dst/update.sh"
+install -m 0755 "$src/scripts/fetch-model.sh" "$dst/fetch-model.sh"
 for unit in hub.service hub-update.service hub-update.timer; do
   install -m 0644 "$src/vm/$unit" "/etc/systemd/system/$unit"
 done
