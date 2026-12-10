@@ -102,6 +102,7 @@ function ListView({ householdId, shop, lists, current, onSelectList }: ViewProps
       </div>
       <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-[5] -mx-4 bg-slate-50 px-4 py-2">
         <AddItemForm
+          details
           items={data.items}
           listId={current.id}
           suggestions={data.suggestions}
