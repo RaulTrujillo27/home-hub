@@ -8,6 +8,10 @@
 # Sin --force solo actualiza si la última copia de seguridad correcta tiene
 # menos de 1 h: el hub toca la marca
 # .hub_state/last_backup_ok del volumen de datos tras cada copia correcta.
+#
+# Solo toca el servicio hub: el motor del asistente (assistant-llm, perfil
+# opcional) va fijado por digest y no se actualiza aquí; cambiar su versión
+# o el modelo = PR (deploy/README.md, «Asistente»).
 set -eu
 
 cd /opt/hub

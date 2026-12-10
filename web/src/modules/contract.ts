@@ -16,6 +16,11 @@ export type HubModule = {
   /** Ids of modules that must be active too (the server enables them at once, D1). */
   dependencies: string[]
   /**
+   * Ids of modules this one uses only where they are active (server
+   * OptionalDependencies, #161): enabling this module does not enable them.
+   */
+  optionalDependencies?: string[]
+  /**
    * Child routes of the module's layout at /h/$householdId/<id>, which the
    * shell only renders when the module is active in that household. Use
    * path '/' for the main page.

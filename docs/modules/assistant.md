@@ -1,7 +1,7 @@
-# Asistente (`assistant`) — borrador de la API (fase 1, #163)
+# Asistente (`assistant`)
 
-> Borrador para la web (#164). La documentación completa (despliegue del motor, modelo, licencias,
-> evaluación final) llega con la fase 3 (#165). Especificación: comentarios de la épica #157.
+> Épica #157 (especificación y decisiones D1–D10 en sus comentarios): servidor #163, web #164,
+> despliegue #165.
 
 Un miembro escribe una frase («compra leche, el martes dentista a las 17 y que Luis saque la basura
 los jueves») y un modelo local (llama.cpp en la red interna) la convierte en **propuestas** para la
@@ -93,6 +93,28 @@ miembros de la casa activa.
 
 **Listas**: nombre exacto o prefijo único entre las de la casa; si no, la predeterminada.
 
+## Web (fase 2, #164)
+
+- Pantalla `/h/:householdId/assistant`: caja «¿Qué hay que apuntar?» (máximo 500 caracteres) con
+  ejemplos de los destinos activos; «Proponer» muestra «Pensando…» con el tiempo transcurrido y
+  «Cancelar» (aborta la petición y el servidor cancela la inferencia; salir de la pantalla también).
+- Tarjetas por destino con «Corregir» (nombre, cantidad y unidad; día, hora, repetición y personas;
+  repetición, días y primera vez de una tarea) y «Quitar». Si el texto pedía una lista, la tarjeta
+  permite volver a la principal. «Guardar todo» se desactiva sin tarjetas; antes de llamar a
+  `confirm` se piden en la tarjeta el día que falta y los datos vacíos. Un 400/403 de `confirm` con
+  `data.index` se muestra en esa tarjeta; los errores inesperados van al `ErrorBoundary`.
+- Estados: inicial, pensando, nada entendido, ocupado y tiempo agotado (con «Reintentar»), no
+  disponible (por `/status` o un 503; con enlaces para apuntarlo a mano y «Volver a comprobar»),
+  sin módulos destino activos, sin conexión (no envía nada; el texto se queda), propuesta y
+  guardado (con enlaces a cada módulo). Los cambios se anuncian en una región `aria-live`.
+- Widget del panel «Apunta algo…»: pasa la frase a la pantalla **en memoria del módulo** (ni en la
+  URL ni en `history.state`, que el navegador puede guardar en disco). La frase y las tarjetas solo
+  viven en el estado de React: nunca en `localStorage`, IndexedDB ni la caché del service worker
+  (que no toca `/api`).
+- Sin lista de listas de la compra en la API, la tarjeta no ofrece elegir otra lista por nombre.
+- e2e (`web/e2e/assistant.spec.ts`) con un motor falso determinista que arranca
+  `web/e2e/launch.mjs` (`HUB_ASSISTANT_URL`).
+
 ## Configuración
 
 `HUB_ASSISTANT_URL` (vacía = no disponible; solo `http://`, sin credenciales ni ruta; se valida al
@@ -101,6 +123,37 @@ El hub habla con el motor con `net/http` (no `safehttp`: el destino es interno y
 elige un usuario), sin seguir redirecciones ni usar proxies del entorno, con respuesta máxima de
 64 KB y 512 tokens de salida.
 
+## Motor y modelo
+
+- **Motor:** llama.cpp server (`llama-server`, MIT), imagen oficial `ghcr.io/ggml-org/llama.cpp:server`
+  fijada por digest en `deploy/compose.yaml` (multiarquitectura; arm64 nativo en la VM Ampere).
+  `--parallel 1 --ctx-size 4096 --threads 2`, sin `--verbose`, sin `/slots`, `/metrics` ni interfaz
+  web. Salida restringida por el esquema JSON (`response_format` → gramática).
+- **Modelo:** Qwen3-4B-Instruct-2507 (Apache 2.0) en GGUF Q4_K_M (~2,5 GB en disco, ~3,1 GB en
+  memoria), de `unsloth/Qwen3-4B-Instruct-2507-GGUF` en una revisión fijada (commit) y con SHA-256
+  comprobado por `deploy/scripts/fetch-model.sh`. Elegido en la fase 0 frente a Phi-4-mini (MIT)
+  por aciertos (D1; `deploy/assistant-poc/README.md`). Ni el modelo ni el motor van en la imagen
+  del hub, en el repo ni en la copia de seguridad.
+- **Cambiar de modelo o de versión del motor = PR** con la evaluación (abajo); la actualización
+  nocturna no los toca.
+
+## Despliegue (D10)
+
+Perfil opcional `assistant` de `deploy/compose.yaml`, apagado por defecto: con
+`COMPOSE_PROFILES=assistant` en el `.env` de la VM se arranca `assistant-llm` y el hub recibe
+`HUB_ASSISTANT_URL=http://assistant-llm:8080`; sin él, no existe el motor y `status` dice no
+disponible. Guía de encender, apagar, cambiar de modelo y qué hacer si la máquina va justa:
+[`deploy/README.md`](../../deploy/README.md) (guía I).
+
+Aislamiento (CA-17, comprobado en la CI por `deploy/scripts/check-compose.sh`): red Docker interna
+sin salida a Internet compartida solo con el hub, sin puertos publicados, sin root, solo lectura,
+sin capacidades, `mem_limit` 5 GB, `cpu_shares` por debajo del hub y `oom_score_adj` alto (ante
+falta de memoria cae el motor, no el hub). El hub no depende del motor para arrancar: si el motor
+muere, se apaga o está cargando, `status` dice no disponible y `propose` responde 503 (CA-18).
+
 ## Evaluación
 
 Conjunto de 69 frases nuevas y runner fuera de la CI: [`server/cmd/assistant-eval/README.md`](../../server/cmd/assistant-eval/README.md).
+Umbrales para encenderlo en producción (#157): ≥ 85 % de frases correctas (≥ 70 % por categoría),
+inyección y JSON válido 100 %, p50 ≤ 20 s y p95 ≤ 45 s en la VM, memoria del motor ≤ 5 GB y el hub
+respondiendo igual con el motor trabajando. Se repite en cada PR que cambie modelo, prompt o motor.

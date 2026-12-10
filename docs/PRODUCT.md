@@ -140,6 +140,12 @@ Construido en #131; detalle en [`modules/calendar.md`](modules/calendar.md).
 - Sin conexión con la app abierta: lo ya visto, en solo lectura («Datos de hace X»), con una copia en el dispositivo por usuario y casa que se borra al cerrar sesión.
 - Fuera de alcance: push (E8), ICS/Google/Apple, cumpleaños automáticos desde el perfil, «este y los siguientes», comentarios, asistencia, adjuntos y varios calendarios por casa.
 
+### 7.6 `assistant` — Asistente (IA local)
+Épica #157; detalle en [`modules/assistant.md`](modules/assistant.md).
+- Captura rápida en lenguaje natural («compra leche, el martes dentista a las 17 y que Luis saque la basura los jueves») → tarjetas propuestas para la compra, el calendario y las tareas (solo los módulos activos en la casa), que la persona corrige y guarda con «Guardar todo» (todo o nada). Nada se guarda ni se registra antes de confirmar; el texto nunca va a logs.
+- **Modelo abierto local** en la propia VM (Qwen3-4B, Apache 2.0, con llama.cpp): 0 €, sin API externa y sin que el texto salga de la máquina. Las fechas, horas y personas las resuelve el servidor, no el modelo.
+- Motor opcional, apagado por defecto: lo enciende el propietario en la VM (`deploy/README.md`, guía I); apagado, el asistente sale «no disponible» y nada más cambia. Una propuesta a la vez y límite de uso por persona y casa.
+
 ---
 
 ## 8. PWA, offline, push y nativo
@@ -177,7 +183,7 @@ Ideas de módulos y mejoras, para alimentar `/new-module`:
 - `pets` / `plants` — paseos, veterinario, riegos.
 - Perfiles sin login (niños, mascotas) y modo tablet compartida con PIN.
 - Invitados temporales (canguro) con caducidad y vista reducida.
-- Captura rápida en lenguaje natural ("compra leche y el martes dentista") — requiere API de IA (coste) → decisión.
+- Asistente v2 (con el modelo local de §7.6): «¿qué cenamos?», receta pegada → receta, resumen del domingo.
 - Chatbot / servidor MCP para operar la casa desde Claude — requiere endpoint público y modelo de permisos.
 - Precios de supermercado (tickets propios / entrada manual primero; scraping desaconsejado) — ver riesgos en el plan v2.
 - Integración bancaria (Enable Banking / CSV) — fuera de alcance salvo decisión expresa.

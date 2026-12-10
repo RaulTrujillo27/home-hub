@@ -55,8 +55,8 @@ docker run --rm --network assistant-poc \
   /eval/assistant-eval -url http://assistant-llm:8080 -label qwen3-4b-q4 -out results/qwen3-4b-q4.json
 ```
 
-Cuando el motor ya esté en el compose (fase 3), basta con cambiar `--network` por la red interna
-del asistente y la URL por la de `HUB_ASSISTANT_URL`.
+Con el motor del compose (perfil `assistant`, `deploy/README.md` guía I), basta con
+`--network hub_assistant`: la URL es la misma (`http://assistant-llm:8080`).
 
 Opciones: `-category <cat>` (repetible), `-limit N`, `-timeout 60s` (por frase), `-warmup 1`
 (peticiones previas para cachear el prefijo del prompt).

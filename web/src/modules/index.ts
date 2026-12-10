@@ -1,3 +1,4 @@
+import { assistantModule } from './assistant/module'
 import { boardModule } from './board/module'
 import { calendarModule } from './calendar/module'
 import { choresModule } from './chores/module'
@@ -9,4 +10,4 @@ import type { HubModule } from './contract'
 export type { HubModule, WidgetProps } from './contract'
 
 /** Unico punto de registro de modulos del frontend. */
-export const modules: HubModule[] = [boardModule, shoppingModule, expensesModule, choresModule, mealsModule, calendarModule]
+export const modules: HubModule[] = [boardModule, shoppingModule, expensesModule, choresModule, mealsModule, calendarModule, assistantModule]
